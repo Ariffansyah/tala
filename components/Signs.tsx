@@ -1,14 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { RULE, sizeOf, type Plan, type Zone } from "@/lib/plan";
+import { RULE, sizeOf, type Plan, type Zone, type ZoneUse } from "@/lib/plan";
 import { usePhoneOrigin } from "@/lib/useOrigin";
 import { zoneBox } from "./FloorPlan";
 import { Sheet, SHEET_MARGIN } from "./PlanSheet";
+import { LogoMark } from "./Logo";
 import { QrCode } from "./QrCode";
 import { SiteFooter, SiteHeader } from "./Shell";
 
 const AT = { left: "var(--left)", top: "var(--top)", width: "var(--width)", height: "var(--height)" };
+
+const BAND: Record<ZoneUse, string> = {
+  silent: "bg-floor-silent",
+  quiet: "bg-floor-quiet",
+  group: "bg-floor-group",
+};
 
 type PictureProps = { plan: Plan; here?: Zone; maxHeight: number };
 
@@ -75,17 +82,23 @@ function Poster({ code, plan, origin }: { code: string; plan: Plan; origin: stri
   return (
     <article className="sign-sheet light-paper" aria-label="Sign for the entrance">
       <div className="flex h-full flex-col p-[7cqw]">
-        <h2 className="text-[13cqw] leading-[0.92] font-medium tracking-[-0.04em]">
-          See where it&rsquo;s quiet.
-        </h2>
-        <p className="mt-[3cqw] max-w-[36ch] text-[3.2cqw] leading-snug text-muted">
-          Scan the code before you pick a seat. The map shows how loud each zone is right now.
-        </p>
+        <div>
+          <h2 className="text-[13cqw] leading-[0.92] title">
+            See where it&rsquo;s quiet.
+          </h2>
+          <p className="mt-[3cqw] max-w-[36ch] text-[3.2cqw] leading-snug">
+            Scan the code before you pick a seat. The map shows how loud each zone is right now.
+          </p>
+        </div>
         <div className="my-auto py-[4cqw]">
           <Picture plan={plan} maxHeight={60} />
         </div>
         <div className="flex items-end justify-between gap-[5cqw]">
           <div>
+            <p className="mb-[3cqw] flex items-center gap-[1.2cqw] text-[4cqw] leading-none title">
+              <LogoMark className="h-[5cqw]" />
+              Tala
+            </p>
             <p className="font-mono text-[5.5cqw] leading-tight tracking-tight wrap-anywhere">
               {code}
             </p>
@@ -111,10 +124,12 @@ type CardProps = { code: string; plan: Plan; zone: Zone; origin: string | null }
 function Card({ code, plan, zone, origin }: CardProps) {
   return (
     <section aria-label={`Sign for ${zone.name}`} className="flex flex-1 flex-col p-[6cqw]">
-      <h2 className="text-[9cqw] leading-[0.95] font-medium tracking-[-0.035em] wrap-anywhere">
-        {zone.name}
-      </h2>
-      <p className="mt-[1.5cqw] text-[3.4cqw] leading-tight text-muted">{RULE[zone.use]}</p>
+      <div className={`-mx-[6cqw] -mt-[6cqw] px-[6cqw] pt-[5cqw] pb-[3.5cqw] ${BAND[zone.use]}`}>
+        <h2 className="text-[9cqw] leading-[0.95] title wrap-anywhere">
+          {zone.name}
+        </h2>
+        <p className="mt-[1.5cqw] text-[3.4cqw] leading-tight">{RULE[zone.use]}</p>
+      </div>
       <div className="mt-auto flex items-end justify-between gap-[6cqw] pt-[3cqw]">
         <div className="w-[46cqw]">
           <Picture plan={plan} here={zone} maxHeight={32} />
@@ -143,9 +158,9 @@ export function Signs({ code, plan }: { code: string; plan: Plan }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader>
-        <p className="min-w-0 py-2 font-mono text-sm wrap-anywhere">{code}</p>
+        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
         <nav aria-label="Room" className="ml-auto text-sm sm:ml-4">
-          <Link href={`/room/${code}`} className="link inline-flex min-h-11 items-center">
+          <Link href={`/room/${code}`} className="link inline-flex min-h-11 min-w-11 items-center justify-center">
             Map
           </Link>
         </nav>
@@ -153,7 +168,7 @@ export function Signs({ code, plan }: { code: string; plan: Plan }) {
       <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8 print:p-0">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 print:hidden">
           <div>
-            <h1 className="text-3xl leading-none font-medium tracking-[-0.03em] sm:text-5xl">
+            <h1 className="text-3xl leading-none title sm:text-5xl">
               Signs for the room
             </h1>
             <p className="mt-3 max-w-prose text-muted">

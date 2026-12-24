@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { clockTime, countdown, hourLabel, MINUTE_MS } from "@/lib/clock";
-import { advice, earlierReadings, weekCsv, type History } from "@/lib/history";
+import {
+  advice,
+  earlierReadings,
+  stoppedPhones,
+  weekCsv,
+  type History,
+} from "@/lib/history";
 import { claimFromAddress, ownerLink, useOwner } from "@/lib/owner";
 import { findZone, MAX_NOTICE, sizeOf, USE_LABEL, type Plan, type Zone, type ZoneUse } from "@/lib/plan";
 import type { ZoneReadings } from "@/lib/readings";
@@ -18,6 +24,7 @@ import { FloorPlan } from "./FloorPlan";
 import { PlanEditor } from "./PlanEditor";
 import { planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
+import { Segments } from "./Segments";
 import { SiteFooter, SiteHeader } from "./Shell";
 import { StateMark } from "./StateMark";
 
@@ -29,7 +36,7 @@ function Section({ title, about, children }: SectionProps) {
   return (
     <section className="grid content-start gap-4">
       <div>
-        <h2 className="text-lg font-medium">{title}</h2>
+        <h2 className="title text-2xl">{title}</h2>
         <p className="mt-1 text-sm text-muted">{about}</p>
       </div>
       {children}
@@ -56,7 +63,7 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
             : `Break until ${round.until}, then round ${round.round + 1} of ${round.count}.`
         }
       >
-        <p className="font-mono text-4xl leading-none tracking-tight tabular-nums">
+        <p className="title text-4xl leading-none tabular-nums">
           {countdown(round.endsAt - now)}
         </p>
         <button type="button" className="btn" onClick={() => void save({ rounds: undefined })}>
@@ -70,20 +77,13 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
       about="The whole room works in silence, then takes a break together. The room screen counts down."
     >
       <div className="flex flex-wrap gap-2">
-        <div className="segments flex-1">
-          {PACES.map(({ focus, rest }, index) => (
-            <label key={focus}>
-              <input
-                type="radio"
-                name="pace"
-                className="sr-only"
-                checked={pace === index}
-                onChange={() => setPace(index)}
-              />
-              {focus} + {rest} min
-            </label>
-          ))}
-        </div>
+        <Segments
+          name="pace"
+          value={pace}
+          options={PACES.map(({ focus, rest }, index) => [index, `${focus} + ${rest} min`])}
+          onChange={setPace}
+          className="flex-1"
+        />
         <Choice
           label="Number of rounds"
           hideLabel
@@ -231,7 +231,7 @@ function Phones({ code, plan, readings, history, open, onOpen }: PhonesProps) {
   const live = plan.zones.filter((zone) => readings[zone.id]).length;
   return (
     <section aria-labelledby="phones-title">
-      <h2 id="phones-title" className="text-2xl font-medium tracking-tight sm:text-3xl">
+      <h2 id="phones-title" className="text-2xl title sm:text-3xl">
         {live} of {plan.zones.length} zones have a phone listening
       </h2>
       <p className="mt-3 max-w-prose text-muted">
@@ -295,7 +295,7 @@ function Fit({ plan, history, save }: FitProps) {
   };
   return (
     <section aria-labelledby="fit-title">
-      <h2 id="fit-title" className="text-2xl font-medium tracking-tight sm:text-3xl">
+      <h2 id="fit-title" className="text-2xl title sm:text-3xl">
         {found.length > 0 ? "The plan and the room disagree" : "Does the plan fit the room?"}
       </h2>
       {found.length === 0 ? (
@@ -395,6 +395,8 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
     [plan, readings, history, minute]
   );
   const levelOf = useCallback((id: string) => heardLevel(readings[id]?.speechEnergy), [readings]);
+  const stopped =
+    owner && room.settled ? stoppedPhones(plan, readings, history?.recent ?? [], minute) : [];
 
   useEffect(() => {
     void claimFromAddress(code);
@@ -405,9 +407,9 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader>
-        <p className="min-w-0 py-2 font-mono text-sm wrap-anywhere">{code}</p>
+        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
         <nav aria-label="Room" className="ml-auto flex shrink-0 gap-5 text-sm sm:ml-4">
-          <Link href={`/room/${code}`} className="link inline-flex min-h-11 items-center">
+          <Link href={`/room/${code}`} className="link inline-flex min-h-11 min-w-11 items-center justify-center">
             Map
           </Link>
           <a
@@ -425,12 +427,24 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
           {problem}
         </p>
       )}
+      {stopped.length > 0 && (
+        <div role="alert" className="tone-murmur px-4 py-2.5 text-sm sm:px-8">
+          {stopped.map(({ zone, at }) => (
+            <p key={zone.id}>
+              <span className="font-medium">
+                The phone at {zone.name} stopped listening around {clockTime(at)}.
+              </span>{" "}
+              Check that it has power and that the page is still open.
+            </p>
+          ))}
+        </div>
+      )}
       <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8">
         {now === 0 ? (
           <p className="text-muted">Opening the front desk.</p>
         ) : !owner ? (
           <>
-            <h1 className="text-3xl leading-none font-medium tracking-[-0.03em] sm:text-5xl">
+            <h1 className="text-3xl leading-none title sm:text-5xl">
               This page is for the room&rsquo;s owner
             </h1>
             <p className="mt-4 max-w-prose text-lg text-muted">
@@ -446,8 +460,8 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
         ) : (
           <div className="room-grid" style={planShape(sizeOf(plan))}>
             <div className="plan-fit">
-              <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-                <h1 className="text-3xl leading-none font-medium tracking-[-0.03em] sm:text-5xl">
+              <div className="brand flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-lg p-4 sm:p-6">
+                <h1 className="text-3xl leading-none title sm:text-5xl">
                   Front desk
                 </h1>
                 <div className="flex gap-2">
@@ -459,7 +473,7 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
                   </Link>
                 </div>
               </div>
-              <div className="mt-6">
+              <div className="mt-5">
                 <FloorPlan
                   plan={plan}
                   readings={readings}
