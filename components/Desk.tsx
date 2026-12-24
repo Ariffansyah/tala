@@ -21,28 +21,15 @@ import { usePhoneOrigin } from "@/lib/useOrigin";
 import { useRoom } from "@/lib/useRoom";
 import { Choice } from "./Choice";
 import { FloorPlan } from "./FloorPlan";
+import { Fold } from "./Fold";
 import { PlanEditor } from "./PlanEditor";
 import { planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { Segments } from "./Segments";
-import { SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, SiteFooter, SiteHeader } from "./Shell";
 import { StateMark } from "./StateMark";
 
 type Save = (patch: Partial<Plan>) => Promise<void>;
-
-type SectionProps = { title: string; about: string; children: React.ReactNode };
-
-function Section({ title, about, children }: SectionProps) {
-  return (
-    <section className="grid content-start gap-4">
-      <div>
-        <h2 className="title text-2xl">{title}</h2>
-        <p className="mt-1 text-sm text-muted">{about}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 const PACES = [
   { focus: 25, rest: 5 },
@@ -55,9 +42,10 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
   const round = plan.rounds ? roundAt(plan.rounds, now) : null;
   if (round && round.kind !== "silent")
     return (
-      <Section
+      <Fold
+        group="desk"
         title="Focus rounds"
-        about={
+        note={
           round.kind === "focus"
             ? `Round ${round.round} of ${round.count}. Every low-voice zone is silent until ${round.until}.`
             : `Break until ${round.until}, then round ${round.round + 1} of ${round.count}.`
@@ -69,12 +57,13 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
         <button type="button" className="btn" onClick={() => void save({ rounds: undefined })}>
           End the rounds
         </button>
-      </Section>
+      </Fold>
     );
   return (
-    <Section
+    <Fold
+      group="desk"
       title="Focus rounds"
-      about="The whole room works in silence, then takes a break together. The room screen counts down."
+      note="The whole room works in silence, then takes a break together. The room screen counts down."
     >
       <div className="flex flex-wrap gap-2">
         <Segments
@@ -101,7 +90,7 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
       >
         Start the first round
       </button>
-    </Section>
+    </Fold>
   );
 }
 
@@ -113,9 +102,10 @@ function SilentHoursControl({ plan, save }: { plan: Plan; save: Save }) {
   const kept = plan.silentHours;
   const changed = !kept || String(kept.from) !== from || String(kept.to) !== to;
   return (
-    <Section
+    <Fold
+      group="desk"
       title="Silent hours"
-      about={
+      note={
         kept
           ? `Every zone is silent from ${hourLabel(kept.from)} to ${hourLabel(kept.to)}, every day.`
           : "Pick the hours when every zone turns silent, group zones included."
@@ -152,14 +142,22 @@ function SilentHoursControl({ plan, save }: { plan: Plan; save: Save }) {
           </button>
         )}
       </div>
-    </Section>
+    </Fold>
   );
 }
 
 function NoticeControl({ plan, save }: { plan: Plan; save: Save }) {
   const [text, setText] = useState(plan.notice ?? "");
   return (
-    <Section title="Message to the room" about="Shown on the room screen and above the map.">
+    <Fold
+      group="desk"
+      title="Message to the room"
+      note={
+        plan.notice
+          ? `Showing: ${plan.notice}`
+          : "Shown on the room screen and above the map."
+      }
+    >
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -202,7 +200,7 @@ function NoticeControl({ plan, save }: { plan: Plan; save: Save }) {
           )}
         </div>
       </form>
-    </Section>
+    </Fold>
   );
 }
 
@@ -293,44 +291,38 @@ function Fit({ plan, history, save }: FitProps) {
       ? `Marked silent, but voices were heard in ${percent} of the measured minutes, most around ${hourLabel(hour)}.`
       : `Marked low voices, but ${percent} of the measured minutes were loud, most around ${hourLabel(hour)}.`;
   };
+  if (found.length === 0) return null;
   return (
     <section aria-labelledby="fit-title">
       <h2 id="fit-title" className="text-2xl title sm:text-3xl">
-        {found.length > 0 ? "The plan and the room disagree" : "Does the plan fit the room?"}
+        The plan and the room disagree
       </h2>
-      {found.length === 0 ? (
-        <p className="mt-3 max-w-prose text-muted">
-          Nothing to change so far. Tala compares each zone&rsquo;s rule with what it measured there,
-          once a zone has two hours of readings.
-        </p>
-      ) : (
-        <ul className="mt-5 border-b border-line">
-          {found.map((one) => (
-            <li
-              key={one.zone.id}
-              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line py-3"
+      <ul className="mt-5 border-b border-line">
+        {found.map((one) => (
+          <li
+            key={one.zone.id}
+            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line py-3"
+          >
+            <p className="min-w-0 flex-1 basis-64">
+              <span className="block font-medium">{one.zone.name}</span>
+              <span className="block text-sm text-muted">{say(one)}</span>
+            </p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                void save({
+                  zones: plan.zones.map((zone) =>
+                    zone.id === one.zone.id ? { ...zone, use: one.use } : zone
+                  ),
+                })
+              }
             >
-              <p className="min-w-0 flex-1 basis-64">
-                <span className="block font-medium">{one.zone.name}</span>
-                <span className="block text-sm text-muted">{say(one)}</span>
-              </p>
-              <button
-                type="button"
-                className="btn"
-                onClick={() =>
-                  void save({
-                    zones: plan.zones.map((zone) =>
-                      zone.id === one.zone.id ? { ...zone, use: one.use } : zone
-                    ),
-                  })
-                }
-              >
-                {CHANGE[one.use]}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+              {CHANGE[one.use]}
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -361,9 +353,10 @@ function Keep({ code, plan, history }: { code: string; plan: Plan; history: Hist
   };
 
   return (
-    <Section
+    <Fold
+      group="desk"
       title="Hand it over"
-      about="The owner link opens this page on another device. The averages open in any spreadsheet."
+      note="The owner link opens this page on another device. The averages open in any spreadsheet."
     >
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn" onClick={() => void copyOwnerLink()}>
@@ -376,7 +369,7 @@ function Keep({ code, plan, history }: { code: string; plan: Plan; history: Hist
       <p className="text-sm text-muted empty:hidden" aria-live="polite">
         {message ?? (empty ? "There are no averages to download yet." : "")}
       </p>
-    </Section>
+    </Fold>
   );
 }
 
@@ -406,22 +399,23 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <SiteHeader>
-        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
-        <nav aria-label="Room" className="ml-auto flex shrink-0 gap-5 text-sm sm:ml-4">
-          <Link href={`/room/${code}`} className="link inline-flex min-h-11 min-w-11 items-center justify-center">
-            Map
-          </Link>
-          <a
-            href={`/room/${code}/kiosk`}
-            target="_blank"
-            rel="noreferrer"
-            className="link inline-flex min-h-11 items-center"
-          >
-            Room screen
-          </a>
-        </nav>
-      </SiteHeader>
+      <SiteHeader
+        back={
+          editing ? (
+            <BackLink
+              href={`/room/${code}/desk`}
+              to="Front desk"
+              onClick={(event) => {
+                event.preventDefault();
+                setEditing(false);
+              }}
+            />
+          ) : (
+            <BackLink href={`/room/${code}`} to="Map" />
+          )
+        }
+        code={code}
+      />
       {problem && (
         <p role="alert" className="border-b border-line px-4 py-2.5 text-sm font-medium sm:px-8">
           {problem}
@@ -464,12 +458,15 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
                 <h1 className="text-3xl leading-none title sm:text-5xl">
                   Front desk
                 </h1>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn" onClick={() => setEditing(true)}>
                     Edit plan
                   </button>
                   <Link href={`/room/${code}/signs`} className="btn">
-                    Print signs
+                    Print
+                  </Link>
+                  <Link href={`/room/${code}/kiosk`} className="btn">
+                    Room screen
                   </Link>
                 </div>
               </div>
@@ -489,10 +486,16 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
               </div>
             </div>
             <div className="room-side">
-              <RoundsControl plan={plan} now={now} save={save} />
-              <SilentHoursControl key={JSON.stringify(plan.silentHours)} plan={plan} save={save} />
-              <NoticeControl key={plan.notice} plan={plan} save={save} />
-              <Keep code={code} plan={plan} history={history} />
+              <div className="folds">
+                <RoundsControl plan={plan} now={now} save={save} />
+                <SilentHoursControl
+                  key={JSON.stringify(plan.silentHours)}
+                  plan={plan}
+                  save={save}
+                />
+                <NoticeControl key={plan.notice} plan={plan} save={save} />
+                <Keep code={code} plan={plan} history={history} />
+              </div>
             </div>
             <div className="room-hours grid content-start gap-14">
               <Phones

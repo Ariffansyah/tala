@@ -1,6 +1,7 @@
 import { dayName } from "@/lib/history";
 import { clockTime, minutesText } from "@/lib/clock";
 import { weekOf, type Entry } from "@/lib/studyLog";
+import { Fold } from "./Fold";
 
 const SHOWN = 5;
 
@@ -11,22 +12,16 @@ type Props = { entries: readonly Entry[]; now: number; onClear: () => void };
 
 export function StudyLog({ entries, now, onClear }: Props) {
   const { sessions, minutes, quietShare } = weekOf(entries, now);
+  const share = quietShare === null ? "" : `, ${Math.round(quietShare * 100)}% of it quiet`;
   return (
-    <section aria-labelledby="log-title" className="grid gap-3">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 id="log-title" className="title text-2xl">
-          Your study log
-        </h2>
-        <button type="button" className="link -my-3 min-h-11 text-sm" onClick={onClear}>
-          Erase it
-        </button>
-      </div>
-      <p className="text-sm text-muted">
-        {sessions === 0
+    <Fold
+      title="Your study log"
+      note={
+        sessions === 0
           ? "Nothing in the last 7 days."
-          : `${minutesText(minutes)} in the last 7 days${quietShare === null ? "" : `, ${Math.round(quietShare * 100)}% of the measured time quiet`}.`}{" "}
-        Kept on this device only.
-      </p>
+          : `${minutesText(minutes)} in the last 7 days${share}.`
+      }
+    >
       <ul className="border-b border-line text-sm">
         {entries.slice(0, SHOWN).map((entry) => (
           <li
@@ -43,6 +38,12 @@ export function StudyLog({ entries, now, onClear }: Props) {
           </li>
         ))}
       </ul>
-    </section>
+      <div className="flex items-center justify-between gap-4 text-sm">
+        <p className="text-muted">Kept on this device only.</p>
+        <button type="button" className="link min-h-11" onClick={onClear}>
+          Erase it
+        </button>
+      </div>
+    </Fold>
   );
 }

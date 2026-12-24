@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LOUD_AT, MURMUR_AT, stateOf } from "@/lib/classifier";
+import { stateOf } from "@/lib/classifier";
 import { hourLabel, MINUTE_MS, minutesText } from "@/lib/clock";
 import {
   byHour,
@@ -21,39 +21,6 @@ import { minutesSince } from "./FloorPlan";
 import { MicSetup } from "./MicSetup";
 import { StateMark } from "./StateMark";
 import { Trace } from "./Trace";
-
-function Meter({ reading }: { reading: Reading }) {
-  const percent = Math.round(reading.speechEnergy * 100);
-  return (
-    <div>
-      <div className="flex justify-between text-sm text-muted">
-        <span>Voice band, 300 Hz to 3 kHz</span>
-        <span className="text-ink tabular-nums">{percent}%</span>
-      </div>
-      <div className="relative mt-3 h-2.5 border-b border-edge" aria-hidden="true">
-        <div
-          className={`h-full rounded-r-lg transition-[width] duration-700 ease-settle ${FILL[reading.state]}`}
-          style={{ width: `${percent}%` }}
-        />
-        {[MURMUR_AT, LOUD_AT].map((level) => (
-          <span
-            key={level}
-            className="absolute -top-1 h-4 w-px bg-ink"
-            style={{ left: `${level * 100}%` }}
-          />
-        ))}
-      </div>
-      <div className="relative mt-2 h-4 text-xs text-muted" aria-hidden="true">
-        <span className="absolute" style={{ left: `${MURMUR_AT * 100}%` }}>
-          Murmur
-        </span>
-        <span className="absolute" style={{ left: `${LOUD_AT * 100}%` }}>
-          Loud
-        </span>
-      </div>
-    </div>
-  );
-}
 
 function LastHour({ history, zoneId, now }: { history: History; zoneId: string; now: number }) {
   const byAge = new Map(
@@ -280,19 +247,21 @@ export function ZonePanel(props: Props) {
             <>
               <button
                 type="button"
-                className={`btn ${seated ? "" : "btn-primary"}`}
+                className={`btn ${seated ? "" : "btn-primary"} ${taken ? "col-span-2" : ""}`}
                 onClick={() => onSit(!seated)}
               >
                 {seated ? "Leave this seat" : "Sit here"}
               </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={taken || sensor.status === "starting"}
-                onClick={() => void sensor.start(zone.id)}
-              >
-                Listen from here
-              </button>
+              {!taken && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={sensor.status === "starting"}
+                  onClick={() => void sensor.start(zone.id)}
+                >
+                  Listen from here
+                </button>
+              )}
             </>
           )}
           {noisy && (
@@ -311,18 +280,16 @@ export function ZonePanel(props: Props) {
             </>
           )}
         </div>
-        <p className="text-sm text-muted" role="status">
+        <p className="text-sm text-muted empty:hidden" role="status">
           {note?.zoneId === zone.id
             ? note.text
             : watching
               ? `Keep this page open. Tala speaks up once ${zone.name} has been quiet for ${CALM_MINUTES} minutes.`
               : noisy
                 ? "Asking shows a soft pulse on the phone at that table. Nobody sees who asked."
-                : taken
-                  ? "Another device is already listening here."
-                  : isSensor
-                    ? ""
-                    : "Listening sends loudness readings from this device. Sound never leaves it."}
+                : taken || isSensor
+                  ? ""
+                  : "Listening sends loudness readings from this device. Sound never leaves it."}
         </p>
         <button
           type="button"
@@ -333,22 +300,19 @@ export function ZonePanel(props: Props) {
         </button>
       </div>
 
-      {reading &&
-        (signal ? (
-          <div>
-            <Trace signalOf={() => signal} className="h-32" />
-            <p className="mt-2 flex justify-between text-sm text-muted">
-              <span>Last 20 seconds</span>
-              <span role="status">
-                {sensor.snapshot?.checking
-                  ? "Checking a sudden noise"
-                  : `${spikes} ${spikes === 1 ? "spike" : "spikes"} ignored`}
-              </span>
-            </p>
-          </div>
-        ) : (
-          <Meter reading={reading} />
-        ))}
+      {reading && signal && (
+        <div>
+          <Trace signalOf={() => signal} className="h-32" />
+          <p className="mt-2 flex justify-between text-sm text-muted">
+            <span>Last 20 seconds</span>
+            <span role="status">
+              {sensor.snapshot?.checking
+                ? "Checking a sudden noise"
+                : `${spikes} ${spikes === 1 ? "spike" : "spikes"} ignored`}
+            </span>
+          </p>
+        </div>
+      )}
 
       {isSensor && sensor.engine && <MicSetup mic={sensor} />}
 

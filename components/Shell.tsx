@@ -1,26 +1,50 @@
 import Link from "next/link";
 import { DisplayToggles } from "./DisplayToggles";
 import { LogoMark } from "./Logo";
+import { SiteNav } from "./SiteNav";
 
-export function SiteHeader({ children }: { children?: React.ReactNode }) {
+type BackProps = {
+  href: string;
+  to?: string;
+  onClick?: (event: React.MouseEvent) => void;
+};
+
+export function BackLink({ href, to, onClick }: BackProps) {
   return (
-    <header className="brand flex min-h-14 items-center gap-x-5 border-b border-line px-4 sm:px-8">
-      <Link
-        href="/"
-        className={`title inline-flex min-h-11 items-center gap-2 text-2xl ${children ? "max-[24rem]:-mr-4 max-[24rem]:min-w-11" : ""}`}
+    <Link
+      href={href}
+      onClick={onClick}
+      aria-label={to && `Back to ${to}`}
+      className="back-link"
+    >
+      <svg
+        viewBox="0 0 12 12"
+        aria-hidden="true"
+        className="size-3 fill-none stroke-mark stroke-[1.75]"
       >
-        <LogoMark />
-        <span className={children ? "max-[24rem]:sr-only" : ""}>Tala</span>
-      </Link>
-      {children}
-      <div className={`ml-auto flex items-center gap-5 text-sm ${children ? "max-sm:hidden" : ""}`}>
-        <Link href="/guide" className="link inline-flex min-h-11 items-center">
-          How to use
+        <path d="M8 1 3 6l5 5" />
+      </svg>
+      {to ?? "Back"}
+    </Link>
+  );
+}
+
+export function SiteHeader({ back, code }: { back?: React.ReactNode; code?: string }) {
+  return (
+    <header className="site-bar brand flex min-h-14 items-center gap-x-3 border-b border-line px-4 text-[0.9375rem] sm:gap-x-5 sm:px-8">
+      {back}
+      {code ? (
+        <p className="title flex min-w-0 items-center gap-2 py-2 text-xl leading-tight max-[24rem]:text-base">
+          <LogoMark className="h-5" />
+          <span className="min-w-0 wrap-anywhere">{code}</span>
+        </p>
+      ) : (
+        <Link href="/" className="title inline-flex min-h-11 items-center gap-2 text-2xl">
+          <LogoMark />
+          Tala
         </Link>
-        <div className="hidden sm:block">
-          <DisplayToggles />
-        </div>
-      </div>
+      )}
+      <SiteNav code={code} />
     </header>
   );
 }
@@ -33,9 +57,7 @@ export function SiteFooter() {
         <Link href="/guide" className="link inline-flex min-h-11 items-center">
           How to use
         </Link>
-        <div className="sm:hidden">
-          <DisplayToggles />
-        </div>
+        <DisplayToggles />
       </div>
     </footer>
   );

@@ -5,9 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BEST, SEAT, type Step } from "@/lib/ask";
 import { hourLabel, minutesText } from "@/lib/clock";
 import { dayName, earlierReadings, visitsOn } from "@/lib/history";
-import type { Connection } from "@/lib/link";
 import { MASK_SOUND } from "@/lib/mask";
-import { claimFromAddress, useOwner } from "@/lib/owner";
+import { claimFromAddress } from "@/lib/owner";
 import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating, type Zone } from "@/lib/plan";
 import { bestSpot, liveCount, loudestLevel, RANK, rankZones, type Intent } from "@/lib/readings";
 import { periodText, rulesNow } from "@/lib/rules";
@@ -28,15 +27,16 @@ import { Choice } from "./Choice";
 import { FloorKey } from "./FloorKey";
 import { FloorPlan, minutesSince } from "./FloorPlan";
 import { FocusMask } from "./FocusMask";
+import { Fold } from "./Fold";
+import { Nudge } from "./Nudge";
 import { isUpright, planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { QuietHours } from "./QuietHours";
-import { RoomScreen } from "./RoomScreen";
 import { Seat } from "./Seat";
 import { Segments } from "./Segments";
 import { Share } from "./Share";
 import { Sheet } from "./Sheet";
-import { SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, SiteFooter, SiteHeader } from "./Shell";
 import { SitDown } from "./SitDown";
 import { StateMark } from "./StateMark";
 import { StudyLog } from "./StudyLog";
@@ -45,12 +45,6 @@ import { TableSign } from "./TableSign";
 import { VisitPlanner } from "./VisitPlanner";
 import { ZoneList } from "./ZoneList";
 import { askForQuiet, ZonePanel } from "./ZonePanel";
-
-const CONNECTION: Record<Connection, string> = {
-  connecting: "Connecting",
-  live: "Live",
-  offline: "Reconnecting",
-};
 
 const INTENTS = [
   ["focus", "Quiet seat"],
@@ -79,12 +73,12 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const link = useRoom(code, serverPlan);
   const sensor = useSensor(code, link.send);
   const { history, failed, retry } = useHistory(code, sensor.saved);
-  const owner = useOwner(code);
   const now = useNow(10_000);
   const origin = usePhoneOrigin();
   const [intent, setIntent] = useState<Intent>("focus");
   const [wanted, setWanted] = useState<Seating | null>(null);
   const [view, setView] = useState<"map" | "list">("map");
+  const [choosing, setChoosing] = useState(false);
   const [tab, setTab] = useState<Tab>("find");
   const [picked, setPicked] = useState<string | null>(linkedZone ?? null);
   const [seat, setSeat] = useState<string | null>(null);
@@ -303,32 +297,10 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
 
   return (
     <div className={`room-page flex min-h-dvh flex-col ${hasNotice ? "has-notice" : ""} ${helper ? "can-ask" : ""}`}>
-      <SiteHeader>
-        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
-        <p className="hidden text-sm text-muted md:block" role="status">
-          {CONNECTION[room.connection]}
-        </p>
-        <nav aria-label="Room" className="ml-auto flex shrink-0 gap-5 text-sm sm:ml-4">
-          {owner && (
-            <Link href={`/room/${code}/desk`} className="link inline-flex min-h-11 items-center">
-              Front desk
-            </Link>
-          )}
-          {!owner && (
-            <Link href="/guide" className="link inline-flex min-h-11 items-center sm:hidden">
-              How to use
-            </Link>
-          )}
-          <a
-            href={`/room/${code}/kiosk`}
-            target="_blank"
-            rel="noreferrer"
-            className="link inline-flex min-h-11 items-center max-sm:hidden"
-          >
-            Room screen
-          </a>
-        </nav>
-      </SiteHeader>
+      <SiteHeader
+        back={<BackLink href="/" to="Home" />}
+        code={code}
+      />
       {room.connection === "offline" && (
         <p role="alert" className="tone-murmur px-4 py-2.5 text-sm font-medium sm:px-8">
           The live connection dropped. Reconnecting, so the map may be out of date.
@@ -374,7 +346,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
               {!unheard && (
                 <div className="finder">
                   <fieldset>
-                    <legend className="mb-2 text-sm text-muted max-sm:sr-only">I need a</legend>
+                    <legend className="sr-only">I need a</legend>
                     <Segments
                       name="intent"
                       value={intent}
@@ -383,22 +355,34 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
                       className="w-full"
                     />
                   </fieldset>
-                  {kinds.length > 1 && (
-                    <Choice
-                      label="Kind of seat"
-                      hideLabel
-                      value={seating ?? ""}
-                      onChange={(kind) => setWanted(kinds.find((one) => one === kind) ?? null)}
-                      options={[
-                        ["", "Any seat"],
-                        ...kinds.map((kind) => [kind, SEATING_LABEL[kind]] as const),
-                      ]}
-                    />
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-expanded={choosing}
+                    onClick={() => setChoosing(!choosing)}
+                  >
+                    {seating ? SEATING_LABEL[seating] : "Options"}
+                  </button>
+                  {choosing && (
+                    <div className="col-span-2 flex gap-2 *:first:flex-1 short:grid">
+                      {kinds.length > 1 && (
+                        <Choice
+                          label="Kind of seat"
+                          hideLabel
+                          value={seating ?? ""}
+                          onChange={(kind) => setWanted(kinds.find((one) => one === kind) ?? null)}
+                          options={[
+                            ["", "Any seat"],
+                            ...kinds.map((kind) => [kind, SEATING_LABEL[kind]] as const),
+                          ]}
+                        />
+                      )}
+                      <fieldset>
+                        <legend className="sr-only">Show the zones as</legend>
+                        <Segments name="view" value={view} options={VIEWS} onChange={setView} />
+                      </fieldset>
+                    </div>
                   )}
-                  <fieldset>
-                    <legend className="sr-only">Show the zones as</legend>
-                    <Segments name="view" value={view} options={VIEWS} onChange={setView} />
-                  </fieldset>
                 </div>
               )}
             </Answer>
@@ -428,20 +412,25 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
                 />
               )}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted">
-              {(["Quiet", "Murmur", "Loud"] as const).map((state) => (
-                <span key={state} className="flex items-center gap-2">
-                  <StateMark state={state} /> {state}
-                </span>
-              ))}
-              {(view === "map" || unheard) && <FloorKey />}
-              <span>
-                {liveCount(plan, readings)} of {plan.zones.length} zones listening. Decibels are
-                approximate.
-              </span>
-              <Link href="/guide#map" className="link inline-flex min-h-11 items-center text-ink">
-                How to read the map
-              </Link>
+            <div className="folds mt-4">
+              <Fold
+                title="What the map shows"
+                note={`${liveCount(plan, readings)} of ${plan.zones.length} zones listening`}
+              >
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted">
+                  {(["Quiet", "Murmur", "Loud"] as const).map((state) => (
+                    <span key={state} className="flex items-center gap-2">
+                      <StateMark state={state} /> {state}
+                    </span>
+                  ))}
+                  <FloorKey />
+                  <span>Decibels are approximate.</span>
+                  <Link href="/guide#map" className="link inline-flex min-h-11 items-center text-ink">
+                    How to read the map
+                  </Link>
+                </div>
+              </Fold>
+              <Share code={code} />
             </div>
           </div>
 
@@ -489,7 +478,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
             {log.entries.length > 0 && (
               <StudyLog entries={log.entries} now={now} onClear={log.clear} />
             )}
-            <RoomScreen code={code} room={room} />
+            <Nudge code={code} room={room} />
           </div>
 
           <div className="room-hours grid content-start gap-14">
@@ -504,7 +493,6 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
             {history && history.week.length > 0 && now > 0 && (
               <VisitPlanner plan={link.plan} history={history} now={now} />
             )}
-            <Share code={code} />
           </div>
         </div>
       </main>

@@ -17,6 +17,7 @@ Nothing in a room is simulated. Every reading comes from a microphone that is li
 | `/room/[code]/walk` | Fill the whole map with one phone. It leads you from zone to zone and measures each for 15 seconds. |
 | `/room/[code]/desk` | The front desk, for the room's owner: floor plan, phones, focus rounds, silent hours, and a message to the room. |
 | `/room/[code]/signs` | A poster for the entrance and a card for each table, with QR codes, ready to print on A4. |
+| `/room/[code]/brochure` | A brochure for visitors with the room's QR code, its plan, and how to find a seat. One A4 sheet, printed on both sides and folded once. |
 
 ## What it does
 
@@ -26,7 +27,7 @@ For someone looking for a seat:
 
 - The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn dashed and marked with their age, then the zone that is usually quietest at this hour.
 - Ask Tala takes a plain sentence, such as "sit me somewhere calm for 50 minutes" or "it is too loud here", and does it: finds a seat, checks you in, starts the timer or the mask, watches a zone, or plans a visit. Anything other people would see waits for you to press a button.
-- Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first.
+- Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first. Both are under Options.
 - A zone says when it is getting louder or quieter, and how loud it usually is at this hour.
 - Plan a visit takes a day and a length, and names the zones and hours that are usually quietest. It uses that weekday when it has enough readings, and every day when it does not.
 - Sit here puts a dot on the map. Dots are people who checked in and still have the page open, not a count of free chairs. A seat sends its zone and nothing else.
@@ -84,9 +85,9 @@ Open Tala on that address and the QR codes for phones appear.
 2. Open the front desk, choose Edit plan, and match the plan to the real room. See below. Copy the owner link to run the room from another device.
 3. At the front desk, show the code of a zone and scan it with the phone you want to leave there. Choose Listen from here and allow the microphone. Plug the phone in and leave the page open. Repeat for each zone.
 4. When the room is quiet, press The room is quiet now on each phone. Microphones differ, so this sets the quiet moment to 40 dB on every table. The phone remembers it.
-5. Open the room screen on the projector, and print the signs.
+5. Open the room screen on the projector, and print the signs and the brochure.
 
-With a single phone, choose Walk the room instead of steps 3 and 4.
+With a single phone, open Add a phone below the map and choose Walk the room instead of steps 3 and 4.
 
 ## Match the plan to your room
 
@@ -95,7 +96,7 @@ Edit plan has two views.
 - **Zones**: up to 12 areas that people would recognise, each with a name, a house rule, and furniture that fills it by itself.
 - **Room and furniture**: the size of the room, from 10 by 8 to 36 by 24 meters, and up to 60 pieces. Doors and windows snap to the nearest wall. Closed areas are not part of the room: put one in a corner for an L shape, or use it for a storeroom. Furniture can be moved, resized, turned, and copied. Clear the automatic furniture to place every piece yourself.
 
-Walls are straight, and pieces turn in quarter turns. Print the signs again after changing the plan.
+Walls are straight, and pieces turn in quarter turns. Print the signs and the brochure again after changing the plan.
 
 ## How it decides
 

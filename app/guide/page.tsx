@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ExampleMap } from "@/components/ExampleMap";
+import { GuideBack } from "@/components/GuideBack";
 import { SiteFooter, SiteHeader } from "@/components/Shell";
 
 export const metadata: Metadata = {
@@ -20,8 +21,8 @@ const PARTS = [
 
 const SEAT: Item[] = [
   ["Open the room", "Scan the code on a sign, or type the room code on the start page and choose Join Room."],
-  ["Read the name at the top", "That is the best spot right now. Switch to Place to talk for a call or group work, or pick a kind of seat, such as computers."],
-  ["Compare before you walk", "Tap a zone for its last hour and what is usual at this time. List puts every zone in order, quietest first."],
+  ["Read the name at the top", "That is the best spot right now. Switch to Place to talk for a call or group work, or pick a kind of seat, such as computers, under Options."],
+  ["Compare before you walk", "Tap a zone for its last hour and what is usual at this time. List, under Options, puts every zone in order, quietest first."],
   ["Or say what you need", "Type it in the bar at the bottom, such as two hours at a computer tomorrow, or it is too loud here. Tala finds the place, checks you in, starts the timer or turns on the mask. The bar shows when the room’s server has a helper set up. What you type goes to Groq, an AI service."],
   ["Tap Sit here when you sit down", "Your dot appears on the map. It sends your zone and nothing else, and it goes when you close the page. On a phone, My seat opens."],
   ["Set the timer if you want one", "It runs 25 or 50 minutes, then shows how much of that time was quiet. Add it to your log to keep it on this device."],
@@ -47,8 +48,8 @@ const OWNER: Item[] = [
   ["Create the room", "Name it on the start page and choose Create Room. That browser is now the owner."],
   ["Match the plan to the real room", "At the front desk, choose Edit plan. Start from the nearest layout, then move zones, walls and furniture."],
   ["Put a phone in each zone", "The front desk shows a code for every zone and lists which phones are listening."],
-  ["Open the room screen", "Put it on a projector or an old tablet. It warms up when talk goes on where it should not."],
-  ["Print the signs", "One poster for the entrance and one card for each zone, on A4."],
+  ["Open the room screen", "It is at the front desk. Put it on a projector or an old tablet. It warms up when talk goes on where it should not."],
+  ["Print the signs and the brochure", "Choose Print at the front desk. You get one poster for the entrance and one card for each zone, on A4. The brochure is one folded sheet for visitors, with the code, the plan and how to find a seat."],
   ["Copy the owner link", "Keep it somewhere safe. It is the only way to run this room from another device."],
 ];
 
@@ -65,7 +66,7 @@ const TROUBLE: Item[] = [
   ["No sound is arriving", "The microphone is muted, or another app is using it."],
   ["The numbers look too high or too low", "Wait for a quiet moment and press The room is quiet now on that phone. Decibels stay approximate, because browsers do not give calibrated levels."],
   ["A zone went dashed", "Its phone stopped. The battery may be empty, or the page was closed. The front desk names the zone."],
-  ["You have only one phone", "Choose Walk the room below the map. It leads you from zone to zone and measures each for 15 seconds."],
+  ["You have only one phone", "Below the map, open Add a phone and choose Walk the room. It leads you from zone to zone and measures each for 15 seconds."],
 ];
 
 function Steps({ items }: { items: readonly Item[] }) {
@@ -123,7 +124,7 @@ export default function GuidePage() {
   const [map, seat, phone, owner, trouble] = PARTS;
   return (
     <div className="flex min-h-dvh flex-col">
-      <SiteHeader />
+      <SiteHeader back={<GuideBack />} />
       <main className="guide px-4 pt-10 pb-24 sm:px-8 sm:pt-14">
         <div className="guide-index brand rounded-lg p-5 sm:p-6">
           <h1 className="text-4xl leading-none title sm:text-5xl">

@@ -15,6 +15,7 @@ import { DisplayToggles } from "./DisplayToggles";
 import { Horizon } from "./Horizon";
 import { LogoMark } from "./Logo";
 import { QrCode } from "./QrCode";
+import { BackLink } from "./Shell";
 import { StateMark } from "./StateMark";
 
 const subscribeFullscreen = (notify: () => void) => {
@@ -76,7 +77,8 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
           )}
         </p>
         {fullscreen !== "on" && (
-          <div className="flex items-center gap-5 text-sm max-md:order-last max-md:w-full">
+          <div className="flex flex-wrap items-center gap-x-5 text-sm order-first max-md:w-full">
+            <BackLink href={`/room/${code}`} to="Map" />
             {fullscreen === "off" && (
               <button
                 type="button"

@@ -26,6 +26,23 @@ const subscribe = (notify: () => void) => {
   return () => observer.disconnect();
 };
 
+// The first page load runs this from its source text, so it cannot use anything outside itself.
+export function applyDisplay() {
+  const { dataset } = document.documentElement;
+  const saved = (key: string) => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const prefers = (query: string) => matchMedia(query).matches;
+  dataset.theme =
+    saved("tala-theme") || (prefers("(prefers-color-scheme: dark)") ? "dark" : "light");
+  dataset.motion =
+    saved("tala-motion") || (prefers("(prefers-reduced-motion: reduce)") ? "still" : "moving");
+}
+
 const isDark = () => document.documentElement.dataset.theme === "dark";
 export const isStill = () => document.documentElement.dataset.motion === "still";
 

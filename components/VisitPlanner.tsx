@@ -5,6 +5,7 @@ import { hourLabel } from "@/lib/clock";
 import { dayName, ENOUGH_MINUTES, visitsOn, type History } from "@/lib/history";
 import type { Plan } from "@/lib/plan";
 import { Choice } from "./Choice";
+import { Fold } from "./Fold";
 import { Segments } from "./Segments";
 import { StateMark } from "./StateMark";
 
@@ -25,14 +26,8 @@ export function VisitPlanner({ plan, history, now }: Props) {
   const [first, ...others] = visits;
 
   return (
-    <section aria-labelledby="visit-title">
-      <h2 id="visit-title" className="text-2xl title sm:text-3xl">
-        Plan a visit
-      </h2>
-      <p className="mt-3 max-w-prose text-muted">
-        Pick a day and how long you want to stay. Tala looks for the quietest stretch in each zone.
-      </p>
-      <div className="mt-5 flex flex-wrap items-center gap-3">
+    <Fold title="Plan a visit" note="Find the quietest hours on the day you want to come.">
+      <div className="flex flex-wrap items-center gap-3">
         <Choice
           label="Day"
           hideLabel
@@ -48,7 +43,7 @@ export function VisitPlanner({ plan, history, now }: Props) {
           <Segments name="visit-length" value={hours} options={LENGTHS} onChange={setHours} />
         </fieldset>
       </div>
-      <div className="mt-6" aria-live="polite">
+      <div aria-live="polite">
         {first ? (
           <>
             <div className="rounded-lg bg-surface p-4 sm:p-6">
@@ -90,6 +85,6 @@ export function VisitPlanner({ plan, history, now }: Props) {
           </p>
         )}
       </div>
-    </section>
+    </Fold>
   );
 }

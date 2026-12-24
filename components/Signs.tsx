@@ -1,17 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { RULE, sizeOf, type Plan, type Zone, type ZoneUse } from "@/lib/plan";
 import { usePhoneOrigin } from "@/lib/useOrigin";
 import { zoneBox } from "./FloorPlan";
 import { Sheet, SHEET_MARGIN } from "./PlanSheet";
 import { LogoMark } from "./Logo";
+import { PrintPage } from "./PrintPage";
 import { QrCode } from "./QrCode";
-import { SiteFooter, SiteHeader } from "./Shell";
 
 const AT = { left: "var(--left)", top: "var(--top)", width: "var(--width)", height: "var(--height)" };
 
-const BAND: Record<ZoneUse, string> = {
+export const BAND: Record<ZoneUse, string> = {
   silent: "bg-floor-silent",
   quiet: "bg-floor-quiet",
   group: "bg-floor-group",
@@ -19,7 +18,7 @@ const BAND: Record<ZoneUse, string> = {
 
 type PictureProps = { plan: Plan; here?: Zone; maxHeight: number };
 
-function Picture({ plan, here, maxHeight }: PictureProps) {
+export function Picture({ plan, here, maxHeight }: PictureProps) {
   const size = sizeOf(plan);
   const width = size.w + SHEET_MARGIN * 2;
   const height = size.h + SHEET_MARGIN * 2;
@@ -55,7 +54,7 @@ function Picture({ plan, here, maxHeight }: PictureProps) {
             style={{ ...zoneBox(zone, size), ...AT }}
           >
             <span
-              className={`px-[0.8cqw] py-[0.3cqw] text-[2.1cqw] leading-tight font-medium whitespace-nowrap ${here ? "bg-ink text-paper" : "bg-paper"}`}
+              className={`px-[0.8cqw] py-[0.3cqw] text-[2.1cqw] leading-tight font-medium ${here ? "bg-ink whitespace-nowrap text-paper" : "bg-paper wrap-anywhere"}`}
             >
               {here ? "You are here" : zone.name}
             </span>
@@ -67,7 +66,7 @@ function Picture({ plan, here, maxHeight }: PictureProps) {
 
 type CodeProps = { origin: string | null; path: string; label: string; className: string };
 
-function Code({ origin, path, label, className }: CodeProps) {
+export function Code({ origin, path, label, className }: CodeProps) {
   if (origin) return <QrCode text={origin + path} label={label} className={className} />;
   return (
     <span
@@ -156,48 +155,27 @@ export function Signs({ code, plan }: { code: string; plan: Plan }) {
     plan.zones.slice(index * 2, index * 2 + 2)
   );
   return (
-    <div className="flex min-h-dvh flex-col">
-      <SiteHeader>
-        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
-        <nav aria-label="Room" className="ml-auto text-sm sm:ml-4">
-          <Link href={`/room/${code}`} className="link inline-flex min-h-11 min-w-11 items-center justify-center">
-            Map
-          </Link>
-        </nav>
-      </SiteHeader>
-      <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8 print:p-0">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 print:hidden">
-          <div>
-            <h1 className="text-3xl leading-none title sm:text-5xl">
-              Signs for the room
-            </h1>
-            <p className="mt-3 max-w-prose text-muted">
-              {origin === null
-                ? "This is how the signs look. The codes need an https address, and this address is not one. The README explains how to put Tala online."
-                : "One poster for the entrance and one card for each zone, two to a page. Print on A4 and cut the cards apart."}
-            </p>
-          </div>
-          {origin && (
-            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-              Print {pairs.length + 1} pages
-            </button>
-          )}
-        </div>
-        <div className="signs mt-8">
-          <Poster code={code} plan={plan} origin={origin} />
-          {pairs.map((pair) => (
-            <article key={pair[0].id} className="sign-sheet light-paper">
-              <div className="flex h-full flex-col divide-y divide-dashed divide-edge">
-                {pair.map((zone) => (
-                  <Card key={zone.id} code={code} plan={plan} zone={zone} origin={origin} />
-                ))}
-                {pair.length === 1 && <div className="flex-1" />}
-              </div>
-            </article>
-          ))}
-        </div>
-      </main>
-      <SiteFooter />
-    </div>
+    <PrintPage
+      code={code}
+      print="signs"
+      origin={origin}
+      title="Signs for the room"
+      about="One poster for the entrance and one card for each zone, two to a page. Print on A4 and cut the cards apart."
+      action={`Print ${pairs.length + 1} pages`}
+    >
+      <div className="signs mt-8">
+        <Poster code={code} plan={plan} origin={origin} />
+        {pairs.map((pair) => (
+          <article key={pair[0].id} className="sign-sheet light-paper">
+            <div className="flex h-full flex-col divide-y divide-dashed divide-edge">
+              {pair.map((zone) => (
+                <Card key={zone.id} code={code} plan={plan} zone={zone} origin={origin} />
+              ))}
+              {pair.length === 1 && <div className="flex-1" />}
+            </div>
+          </article>
+        ))}
+      </div>
+    </PrintPage>
   );
 }

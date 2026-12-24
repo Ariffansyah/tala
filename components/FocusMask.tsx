@@ -28,7 +28,6 @@ export function FocusMask({ mask, speech, follows, listening }: Props) {
             : "Best with headphones."}
         </p>
       </div>
-      <Choice label="Mask sound" hideLabel value={sound} onChange={mask.pick} options={SOUNDS} />
       <button
         type="button"
         className="btn"
@@ -39,6 +38,15 @@ export function FocusMask({ mask, speech, follows, listening }: Props) {
       </button>
       {on && (
         <div className="grid gap-1 text-sm">
+          <div className="mb-3">
+            <Choice
+              label="Mask sound"
+              hideLabel
+              value={sound}
+              onChange={mask.pick}
+              options={SOUNDS}
+            />
+          </div>
           <label htmlFor="mask-volume" className="flex justify-between">
             <span>Volume</span>
             <span className="text-muted tabular-nums">

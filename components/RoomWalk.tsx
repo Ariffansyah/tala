@@ -15,7 +15,7 @@ import { useSensor } from "@/lib/useSensor";
 import { FloorPlan } from "./FloorPlan";
 import { planShape } from "./PlanSheet";
 import { RouteLine } from "./RouteLine";
-import { SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, SiteFooter, SiteHeader } from "./Shell";
 
 const MEASURE_MS = 15_000;
 
@@ -123,14 +123,7 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <SiteHeader>
-        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
-        <nav aria-label="Room" className="ml-auto text-sm sm:ml-4">
-          <Link href={`/room/${code}`} className="link inline-flex min-h-11 items-center">
-            Back to the map
-          </Link>
-        </nav>
-      </SiteHeader>
+      <SiteHeader back={<BackLink href={`/room/${code}`} to="Map" />} code={code} />
       <main className="px-4 pt-6 pb-16 sm:px-8 sm:pt-8">
         <div className="walk-grid" style={planShape(sizeOf(plan))}>
           <div className="brand self-start rounded-lg p-4 sm:p-6">

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import { Newsreader } from "next/font/google";
+import { DisplayScript } from "@/components/DisplayScript";
 import "./globals.css";
 
 const title = Newsreader({ subsets: ["latin"], axes: ["opsz"], variable: "--font-title" });
@@ -18,8 +19,6 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 };
 
-const DISPLAY_SCRIPT = `(function(d,m){var t,s;try{t=localStorage.getItem("tala-theme");s=localStorage.getItem("tala-motion")}catch(e){}d.theme=t||(m("(prefers-color-scheme: dark)").matches?"dark":"light");d.motion=s||(m("(prefers-reduced-motion: reduce)").matches?"still":"moving")})(document.documentElement.dataset,matchMedia)`;
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
@@ -28,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: DISPLAY_SCRIPT }} />
+        <DisplayScript />
       </head>
       <body className="min-h-dvh bg-paper font-sans text-ink antialiased">{children}</body>
     </html>
