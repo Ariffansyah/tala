@@ -1,11 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LOUD_AT, MURMUR_AT, stateOf, type RoomState } from "@/lib/classifier";
-import { MINUTE_MS, minutesText } from "@/lib/clock";
-import { calmMinutes, RECENT_MINUTES, type History } from "@/lib/history";
+import { LOUD_AT, MURMUR_AT, stateOf } from "@/lib/classifier";
+import { hourLabel, MINUTE_MS, minutesText } from "@/lib/clock";
+import {
+  byHour,
+  calmMinutes,
+  ENOUGH_MINUTES,
+  RECENT_MINUTES,
+  trendOf,
+  type History,
+} from "@/lib/history";
 import { RULE, type Zone } from "@/lib/plan";
 import type { Reading } from "@/lib/readings";
+import { FILL, MOOD } from "@/lib/tone";
 import { CALM_MINUTES, type QuietAlert } from "@/lib/useQuietAlert";
 import type { Room } from "@/lib/useRoom";
 import type { Sensor } from "@/lib/useSensor";
@@ -14,19 +22,13 @@ import { MicSetup } from "./MicSetup";
 import { StateMark } from "./StateMark";
 import { Trace } from "./Trace";
 
-const FILL: Record<RoomState, string> = {
-  Quiet: "bg-quiet",
-  Murmur: "bg-murmur",
-  Loud: "bg-loud",
-};
-
 function Meter({ reading }: { reading: Reading }) {
   const percent = Math.round(reading.speechEnergy * 100);
   return (
     <div>
       <div className="flex justify-between text-sm text-muted">
         <span>Voice band, 300 Hz to 3 kHz</span>
-        <span className="font-mono text-ink tabular-nums">{percent}%</span>
+        <span className="text-ink tabular-nums">{percent}%</span>
       </div>
       <div className="relative mt-3 h-2.5 border-b border-edge" aria-hidden="true">
         <div
@@ -97,6 +99,16 @@ export function stillness(reading: Reading, history: History | null, now: number
   return minutes > 1 ? `Quiet for ${minutes} minutes` : "Quiet right now";
 }
 
+function usualText(history: History, zoneId: string, now: number) {
+  const hour = new Date(now).getHours();
+  const [usual] = byHour(
+    history.week.filter((cell) => cell.zoneId === zoneId && cell.hour === hour)
+  );
+  return usual && usual.minutes >= ENOUGH_MINUTES
+    ? `Usually near ${Math.round(usual.avgDb)} dB around ${hourLabel(hour)}.`
+    : null;
+}
+
 function peopleText(count: number, seated: boolean) {
   const others = seated ? count - 1 : count;
   if (seated)
@@ -106,6 +118,13 @@ function peopleText(count: number, seated: boolean) {
 }
 
 const NOTE_MS = 10_000;
+
+export async function askForQuiet(room: Room, zoneId: string) {
+  const { message, retryAfter } = await room.nudge(zoneId);
+  return retryAfter > 0 && !message.startsWith("Sent")
+    ? `${message} Try again in ${retryAfter}s.`
+    : message;
+}
 
 async function shareSpot(code: string, zone: Zone, reading: Reading | undefined) {
   const url = `${location.origin}/room/${code}?zone=${zone.id}`;
@@ -156,6 +175,8 @@ export function ZonePanel(props: Props) {
   const people = peopleText(room.seats[zone.id] ?? 0, seated);
   const watching = alert.watched === zone.id;
   const noisy = taken && reading.state !== "Quiet";
+  const trend = reading && history && trendOf(history.recent, zone.id, now);
+  const usual = history && now > 0 && usualText(history, zone.id, now);
 
   useEffect(() => {
     if (!note) return;
@@ -167,8 +188,7 @@ export function ZonePanel(props: Props) {
 
   const ask = async () => {
     setAsking(true);
-    const { message, retryAfter } = await room.nudge(zone.id);
-    say(retryAfter > 0 && !message.startsWith("Sent") ? `${message} Try again in ${retryAfter}s.` : message);
+    say(await askForQuiet(room, zone.id));
     setAsking(false);
   };
 
@@ -176,7 +196,7 @@ export function ZonePanel(props: Props) {
     <div className="grid gap-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-medium tracking-tight">{zone.name}</h2>
+          <h2 className="text-2xl title">{zone.name}</h2>
           <p className="mt-1 text-muted">
             {RULE[zone.use]}
             {people && `. ${people}`}
@@ -188,7 +208,9 @@ export function ZonePanel(props: Props) {
       </div>
 
       {reading ? (
-        <div className="flex items-end justify-between gap-4">
+        <div
+          className={`flex items-end justify-between gap-4 rounded-lg p-4 ${MOOD[reading.state]}`}
+        >
           <p>
             <span className="flex items-center gap-2 text-lg font-medium">
               <StateMark state={reading.state} className="size-4" />
@@ -196,9 +218,10 @@ export function ZonePanel(props: Props) {
             </span>
             <span className="mt-0.5 block text-sm text-muted">
               {stillness(reading, history, now)}
+              {trend && `, getting ${trend}`}
             </span>
           </p>
-          <p className="font-mono text-4xl leading-none tracking-tight tabular-nums">
+          <p className="title text-4xl leading-none tabular-nums">
             {Math.round(reading.dbLevel)}
             <span className="ml-1 text-base text-muted">dB</span>
           </p>
@@ -212,7 +235,7 @@ export function ZonePanel(props: Props) {
             </span>
             <span className="mt-0.5 block text-sm">Nobody is listening here right now</span>
           </p>
-          <p className="font-mono text-4xl leading-none tracking-tight tabular-nums">
+          <p className="title text-4xl leading-none tabular-nums">
             {Math.round(earlier.dbLevel)}
             <span className="ml-1 text-base">dB</span>
           </p>
@@ -228,6 +251,8 @@ export function ZonePanel(props: Props) {
               : "No reading from here until the room is connected."}
         </p>
       )}
+
+      {usual && <p className="-mt-3 text-sm text-muted">{usual}</p>}
 
       {isSensor && sensor.silent && (
         <p role="alert" className="font-medium">
@@ -255,11 +280,10 @@ export function ZonePanel(props: Props) {
             <>
               <button
                 type="button"
-                className="btn"
-                aria-pressed={seated}
+                className={`btn ${seated ? "" : "btn-primary"}`}
                 onClick={() => onSit(!seated)}
               >
-                Sit here
+                {seated ? "Leave this seat" : "Sit here"}
               </button>
               <button
                 type="button"

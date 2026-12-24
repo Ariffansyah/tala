@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { earlierReadings } from "@/lib/history";
 import type { Connection } from "@/lib/link";
 import { claimFromAddress, useOwner } from "@/lib/owner";
-import { findZone, sizeOf, type Plan } from "@/lib/plan";
-import { bestSpot, liveCount, loudestLevel, type Intent } from "@/lib/readings";
+import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating } from "@/lib/plan";
+import { bestSpot, liveCount, loudestLevel, RANK, rankZones, type Intent } from "@/lib/readings";
 import { periodText, rulesNow } from "@/lib/rules";
 import { heardLevel } from "@/lib/terrain";
 import { useHistory } from "@/lib/useHistory";
@@ -16,20 +16,30 @@ import { CALM_MINUTES, useQuietAlert } from "@/lib/useQuietAlert";
 import { useRoom } from "@/lib/useRoom";
 import { useSensor } from "@/lib/useSensor";
 import { useSession } from "@/lib/useSession";
+import { useStudyLog } from "@/lib/useStudyLog";
 import { rememberRoom } from "@/lib/visited";
 import { Answer } from "./Answer";
+import { Choice } from "./Choice";
+import { FloorKey } from "./FloorKey";
 import { FloorPlan } from "./FloorPlan";
 import { FocusMask } from "./FocusMask";
-import { planShape } from "./PlanSheet";
+import { isUpright, planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { QuietHours } from "./QuietHours";
 import { RoomScreen } from "./RoomScreen";
 import { Seat } from "./Seat";
+import { Segments } from "./Segments";
 import { Share } from "./Share";
+import { Sheet } from "./Sheet";
 import { SiteFooter, SiteHeader } from "./Shell";
+import { SitDown } from "./SitDown";
 import { StateMark } from "./StateMark";
+import { StudyLog } from "./StudyLog";
+import { StudyView } from "./StudyView";
 import { TableSign } from "./TableSign";
-import { ZonePanel } from "./ZonePanel";
+import { VisitPlanner } from "./VisitPlanner";
+import { ZoneList } from "./ZoneList";
+import { askForQuiet, ZonePanel } from "./ZonePanel";
 
 const CONNECTION: Record<Connection, string> = {
   connecting: "Connecting",
@@ -37,7 +47,23 @@ const CONNECTION: Record<Connection, string> = {
   offline: "Reconnecting",
 };
 
-const INTENTS: Record<Intent, string> = { focus: "Quiet seat", talk: "Place to talk" };
+const INTENTS = [
+  ["focus", "Quiet seat"],
+  ["talk", "Place to talk"],
+] as const;
+
+const VIEWS = [
+  ["map", "Map"],
+  ["list", "List"],
+] as const;
+
+const TABS = [
+  ["find", "Find"],
+  ["seat", "My seat"],
+  ["times", "Best times"],
+] as const;
+
+type Tab = (typeof TABS)[number][0];
 
 type Props = { code: string; plan: Plan; zone?: string };
 
@@ -49,11 +75,16 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
   const now = useNow(10_000);
   const origin = usePhoneOrigin();
   const [intent, setIntent] = useState<Intent>("focus");
+  const [wanted, setWanted] = useState<Seating | null>(null);
+  const [view, setView] = useState<"map" | "list">("map");
+  const [tab, setTab] = useState<Tab>("find");
   const [picked, setPicked] = useState<string | null>(linkedZone ?? null);
   const [seat, setSeat] = useState<string | null>(null);
   const [heldBest, setHeldBest] = useState<string>();
   const [signShown, setSignShown] = useState(false);
+  const [studying, setStudying] = useState(false);
   const timer = useSession(code);
+  const log = useStudyLog(code);
 
   const { plan, period } = useMemo(() => rulesNow(link.plan, now), [link.plan, now]);
   const room = { ...link, plan, period };
@@ -63,21 +94,20 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
     [plan, readings, history, now]
   );
   const alert = useQuietAlert(plan, readings);
-  const best = bestSpot(plan, readings, intent, heldBest, earlier);
+  const kinds = [...new Set(plan.zones.map((zone) => zone.seating))];
+  const seating = wanted && kinds.includes(wanted) ? wanted : null;
+  const suited = seating
+    ? { ...plan, zones: plan.zones.filter((zone) => zone.seating === seating) }
+    : plan;
+  const best =
+    bestSpot(suited, readings, intent, heldBest, earlier) ??
+    (seating && intent === "focus" ? suited.zones[0] : undefined);
   if (best?.id !== heldBest) setHeldBest(best?.id);
 
   useEffect(() => {
     void claimFromAddress(code);
     rememberRoom(code);
   }, [code]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPicked(null);
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
 
   const sensorId = sensor.zoneId;
   const sensorSignal = sensor.engine?.signal;
@@ -100,12 +130,22 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
     if (zoneRemoved) stopSensor();
   }, [zoneRemoved, stopSensor]);
 
+  const open = (next: Tab) => {
+    setTab(next);
+    if (!isUpright()) return;
+    setPicked(null);
+    scrollTo(0, 0);
+  };
   const sitAt = (zoneId: string | null) => {
     setSeat(zoneId);
     room.sit(zoneId);
+    setStudying(false);
+    if (zoneId) open("seat");
   };
 
   const known = { ...earlier, ...readings };
+  const bestShown = best && known[best.id] ? best.id : undefined;
+  const select = (id: string) => setPicked(id === picked ? null : id);
   const unheard = room.settled && liveCount(plan, known) === 0;
   const masked = findZone(plan, seat) ?? sensorZone;
   const speech = masked ? (readings[masked.id]?.speechEnergy ?? 0) : loudestLevel(readings);
@@ -118,6 +158,12 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
   const lastPlace = findZone(plan, sensor.lastPlace);
   const hasNotice = Boolean(alert.calmZone || listeningElsewhere || lastPlace);
   const seatZone = findZone(plan, seat) ?? findZone(plan, timer.session?.zoneId ?? null);
+  const seatReading = seatZone && readings[seatZone.id];
+  const bestReading = best && readings[best.id];
+  const quieter =
+    seatReading && bestReading && RANK[bestReading.state] < RANK[seatReading.state]
+      ? best
+      : undefined;
 
   const notesFor = (zoneId: string) =>
     [
@@ -127,9 +173,9 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
     ].filter((note) => note !== false);
 
   return (
-    <div className={`flex min-h-dvh flex-col ${hasNotice ? "pb-20" : ""}`}>
+    <div className={`room-page flex min-h-dvh flex-col ${hasNotice ? "has-notice" : ""}`}>
       <SiteHeader>
-        <p className="min-w-0 py-2 font-mono text-sm wrap-anywhere">{code}</p>
+        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
         <p className="hidden text-sm text-muted md:block" role="status">
           {CONNECTION[room.connection]}
         </p>
@@ -139,46 +185,51 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
               Front desk
             </Link>
           )}
+          {!owner && (
+            <Link href="/guide" className="link inline-flex min-h-11 items-center sm:hidden">
+              How to use
+            </Link>
+          )}
           <a
             href={`/room/${code}/kiosk`}
             target="_blank"
             rel="noreferrer"
-            className="link inline-flex min-h-11 items-center"
+            className="link inline-flex min-h-11 items-center max-sm:hidden"
           >
             Room screen
           </a>
         </nav>
       </SiteHeader>
       {room.connection === "offline" && (
-        <p role="alert" className="border-b border-line px-4 py-2.5 text-sm font-medium sm:px-8">
+        <p role="alert" className="tone-murmur px-4 py-2.5 text-sm font-medium sm:px-8">
           The live connection dropped. Reconnecting, so the map may be out of date.
         </p>
       )}
       {(period || plan.notice) && (
         <div
           role="status"
-          className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line bg-surface px-4 py-2.5 text-sm sm:px-8"
+          className="flex flex-wrap gap-x-6 gap-y-1 bg-accent px-4 py-2.5 text-sm text-on-accent sm:px-8"
         >
           {period && <p className="font-medium">{periodText(period)}</p>}
           {plan.notice && <p>{plan.notice}</p>}
         </div>
       )}
 
-      <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8">
-        <div className="room-grid" style={planShape(sizeOf(plan))}>
+      <main className="px-4 pt-5 pb-12 sm:px-8 sm:pt-8 sm:pb-20">
+        <div className="room-grid" data-tab={tab} style={planShape(sizeOf(plan))}>
           <div className="plan-fit">
-            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-5">
-              <Answer
-                plan={plan}
-                readings={readings}
-                earlier={earlier}
-                settled={room.settled}
-                intent={intent}
-                best={best}
-                seat={seat}
-                history={history}
-                now={now}
-              />
+            <Answer
+              plan={plan}
+              readings={readings}
+              earlier={earlier}
+              settled={room.settled}
+              intent={intent}
+              seating={seating}
+              best={best}
+              seat={seat}
+              history={history}
+              now={now}
+            >
               {unheard && origin && (
                 <div className="hidden items-end gap-4 sm:flex">
                   <p className="max-w-[18ch] text-right text-sm text-muted">
@@ -192,39 +243,61 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
                 </div>
               )}
               {!unheard && (
-                <fieldset>
-                  <legend className="mb-2 text-sm text-muted">I need a</legend>
-                  <div className="segments">
-                    {(Object.keys(INTENTS) as Intent[]).map((option) => (
-                      <label key={option}>
-                        <input
-                          type="radio"
-                          name="intent"
-                          className="sr-only"
-                          checked={intent === option}
-                          onChange={() => setIntent(option)}
-                        />
-                        {INTENTS[option]}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+                <div className="finder">
+                  <fieldset>
+                    <legend className="mb-2 text-sm text-muted max-sm:sr-only">I need a</legend>
+                    <Segments
+                      name="intent"
+                      value={intent}
+                      options={INTENTS}
+                      onChange={setIntent}
+                      className="w-full"
+                    />
+                  </fieldset>
+                  {kinds.length > 1 && (
+                    <Choice
+                      label="Kind of seat"
+                      hideLabel
+                      value={seating ?? ""}
+                      onChange={(kind) => setWanted(kinds.find((one) => one === kind) ?? null)}
+                      options={[
+                        ["", "Any seat"],
+                        ...kinds.map((kind) => [kind, SEATING_LABEL[kind]] as const),
+                      ]}
+                    />
+                  )}
+                  <fieldset>
+                    <legend className="sr-only">Show the zones as</legend>
+                    <Segments name="view" value={view} options={VIEWS} onChange={setView} />
+                  </fieldset>
+                </div>
               )}
-            </div>
-            <div className="mt-6">
-              <FloorPlan
-                plan={plan}
-                readings={readings}
-                earlier={earlier}
-                now={now}
-                seats={room.seats}
-                levelOf={levelOf}
-                signalOf={signalOf}
-                selected={picked}
-                best={best && known[best.id] ? best.id : undefined}
-                notesFor={notesFor}
-                onSelect={(id) => setPicked(id === picked ? null : id)}
-              />
+            </Answer>
+            <div className="mt-4 sm:mt-5 short:mt-0">
+              {view === "list" && !unheard ? (
+                <ZoneList
+                  zones={rankZones(suited, readings, intent, best?.id, earlier)}
+                  history={history}
+                  {...{ readings, earlier, now, notesFor }}
+                  selected={picked}
+                  best={bestShown}
+                  onSelect={select}
+                />
+              ) : (
+                <FloorPlan
+                  plan={plan}
+                  readings={readings}
+                  earlier={earlier}
+                  now={now}
+                  seats={room.seats}
+                  levelOf={levelOf}
+                  signalOf={signalOf}
+                  selected={picked}
+                  best={bestShown}
+                  notesFor={notesFor}
+                  onSelect={select}
+                />
+              )}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted">
               {(["Quiet", "Murmur", "Loud"] as const).map((state) => (
@@ -232,19 +305,25 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
                   <StateMark state={state} /> {state}
                 </span>
               ))}
+              {(view === "map" || unheard) && <FloorKey />}
               <span>
                 {liveCount(plan, readings)} of {plan.zones.length} zones listening. Decibels are
                 approximate.
               </span>
+              <Link href="/guide#map" className="link inline-flex min-h-11 items-center text-ink">
+                How to read the map
+              </Link>
             </div>
           </div>
 
+          {!seatZone && (
+            <div className="room-sit">
+              <SitDown zones={plan.zones} best={best?.id} onSit={sitAt} />
+            </div>
+          )}
+
           <div className="room-side">
-            <div
-              role="region"
-              aria-label="Zone details"
-              className={`zone-sheet ${chosen ? "" : "max-sm:hidden"}`}
-            >
+            <Sheet label="Zone details" open={Boolean(chosen)} onClose={() => setPicked(null)}>
               <ZonePanel
                 code={code}
                 zone={shown}
@@ -259,22 +338,28 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
                 onShowSign={() => setSignShown(true)}
                 onClose={() => setPicked(null)}
               />
-            </div>
+            </Sheet>
             {seatZone && (
               <Seat
                 zone={seatZone}
+                reading={seatReading}
                 seated={seat === seatZone.id}
                 timer={timer}
                 history={history}
                 onLeave={() => sitAt(null)}
+                onKeep={log.add}
+                onStudy={() => setStudying(true)}
               />
             )}
-            <RoomScreen code={code} room={room} />
             <FocusMask
               speech={speech}
               follows={masked?.name ?? "the room"}
               listening={sensorId !== null}
             />
+            {log.entries.length > 0 && (
+              <StudyLog entries={log.entries} now={now} onClear={log.clear} />
+            )}
+            <RoomScreen code={code} room={room} />
           </div>
 
           <div className="room-hours grid content-start gap-14">
@@ -286,13 +371,32 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
               now={now}
               liveDb={averageDb}
             />
+            {history && history.week.length > 0 && now > 0 && (
+              <VisitPlanner plan={link.plan} history={history} now={now} />
+            )}
             <Share code={code} />
           </div>
         </div>
       </main>
       <SiteFooter />
 
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 grid justify-items-start gap-2 text-sm font-medium *:pointer-events-auto *:flex *:items-center *:gap-3 *:rounded-lg *:border *:border-edge *:bg-paper *:p-1.5 *:pl-4 sm:inset-x-8">
+      <nav aria-label="Parts of this room" className="room-tabs brand">
+        {TABS.map(([name, label]) => (
+          <button
+            key={name}
+            type="button"
+            aria-current={tab === name ? "true" : undefined}
+            onClick={() => open(name)}
+          >
+            {name === "seat" && seat && seatReading && (
+              <StateMark state={seatReading.state} plain />
+            )}
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 grid max-sm:bottom-[calc(var(--tabs)+0.75rem)] max-sm:z-10 justify-items-start gap-2 text-sm font-medium *:pointer-events-auto *:flex *:items-center *:gap-3 *:rounded-lg *:border *:border-edge *:bg-paper *:p-1.5 *:pl-4 sm:inset-x-8">
         {alert.calmZone && (
           <div role="alert">
             {alert.calmZone.name} has been quiet for {CALM_MINUTES} minutes
@@ -300,6 +404,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
               type="button"
               className="btn"
               onClick={() => {
+                open("find");
                 setPicked(alert.calmZone?.id ?? null);
                 alert.dismiss();
               }}
@@ -328,6 +433,23 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
           </div>
         )}
       </div>
+      {studying && seatZone && (
+        <StudyView
+          zone={seatZone}
+          reading={seatReading}
+          timer={timer}
+          history={history}
+          quieter={quieter}
+          onKeep={log.add}
+          onAsk={() => askForQuiet(room, seatZone.id)}
+          onShow={(zoneId) => {
+            setStudying(false);
+            open("find");
+            setPicked(zoneId);
+          }}
+          onClose={() => setStudying(false)}
+        />
+      )}
       {signShown && sensorZone && (
         <TableSign
           zone={sensorZone}

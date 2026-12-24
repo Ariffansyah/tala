@@ -97,23 +97,23 @@ export function FloorPlan(props: Props) {
                   });
                 }}
                 style={zoneBox(zone, size)}
-                className={`zone-box zone-button flex-col items-start gap-1 p-1 sm:p-2 ${labelSide(zone, size)}`}
+                className={`zone-box zone-button flex-col items-start gap-1 p-1 sm:p-2 short:p-1 ${labelSide(zone, size)}`}
               >
                 <span
-                  className={`flex max-w-full items-center gap-x-1.5 rounded-sm px-1 py-0.5 text-left text-xs leading-tight font-medium sm:px-1.5 sm:text-sm ${
-                    isBest ? "bg-ink text-paper" : live ? "bg-paper text-ink" : "bg-surface text-muted"
+                  className={`flex max-w-full items-center gap-x-1.5 rounded-sm px-1 py-0.5 text-left text-xs leading-tight font-medium sm:px-1.5 sm:text-sm short:px-1 short:text-xs ${
+                    isBest ? "bg-accent text-on-accent" : live ? "bg-paper text-ink" : "bg-surface text-muted"
                   }`}
                 >
                   {reading && <StateMark state={reading.state} plain={isBest} />}
-                  <span className="min-w-0 break-words">{zone.name}</span>
-                  {reading && (
-                    <span
-                      aria-hidden="true"
-                      className="hidden font-mono font-normal tabular-nums sm:inline"
-                    >
-                      {Math.round(reading.dbLevel)}
-                    </span>
-                  )}
+                  <span className="min-w-0 break-words">
+                    {zone.name}
+                    {reading && (
+                      <span aria-hidden="true" className="font-normal tabular-nums">
+                        {" "}
+                        {Math.round(reading.dbLevel)}
+                      </span>
+                    )}
+                  </span>
                   <span className="sr-only">
                     {reading
                       ? `, ${reading.state}, ${Math.round(reading.dbLevel)} decibels${age ? `, measured ${minutesText(age)} ago` : ""}`
@@ -125,7 +125,11 @@ export function FloorPlan(props: Props) {
                 {notes.length + captions.length > 0 && (
                   <span
                     className={`max-w-full rounded-sm px-1 py-0.5 text-left text-xs leading-tight sm:px-1.5 ${
-                      notes.length > 0 ? "bg-ink font-medium text-paper" : "bg-surface text-muted"
+                      isBest
+                        ? "bg-accent font-medium text-on-accent"
+                        : notes.length > 0
+                          ? "bg-ink font-medium text-paper"
+                          : "bg-surface text-muted"
                     }`}
                   >
                     {[...notes, ...captions].join(", ")}

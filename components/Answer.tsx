@@ -1,6 +1,7 @@
 import { hourLabel, minutesText } from "@/lib/clock";
 import { usualSpot, type History } from "@/lib/history";
-import { findZone, type Plan, type Zone } from "@/lib/plan";
+import { findZone, SEATING_LABEL, type Plan, type Seating, type Zone } from "@/lib/plan";
+import { TONE } from "@/lib/tone";
 import { liveCount, RANK, type Intent, type ZoneReadings } from "@/lib/readings";
 import { minutesSince } from "./FloorPlan";
 import { stillness } from "./ZonePanel";
@@ -11,6 +12,7 @@ type Props = {
   earlier: ZoneReadings;
   settled: boolean;
   intent: Intent;
+  seating: Seating | null;
   best: Zone | undefined;
   seat: string | null;
   history: History | null;
@@ -18,7 +20,7 @@ type Props = {
 };
 
 function compose(props: Props) {
-  const { plan, readings, earlier, settled, intent, best, seat, history, now } = props;
+  const { plan, readings, earlier, settled, intent, seating, best, seat, history, now } = props;
   const hour = new Date(now).getHours();
   const usual = history && now > 0 ? usualSpot(plan, history.week, hour) : null;
   if (liveCount(plan, readings) + liveCount(plan, earlier) === 0)
@@ -64,6 +66,12 @@ function compose(props: Props) {
     };
   }
 
+  if (!best && seating)
+    return {
+      lead: `${SEATING_LABEL[seating]} in this room`,
+      title: "None where you can talk.",
+      detail: "Choose any seat to see the other places.",
+    };
   if (!best)
     return {
       lead: "No place to talk.",
@@ -71,7 +79,12 @@ function compose(props: Props) {
       detail: "Step outside for a call.",
     };
   return {
-    lead: intent === "focus" ? "Best spot right now" : "Best place to talk",
+    lead:
+      intent === "talk"
+        ? "Best place to talk"
+        : seating && !there && !before
+          ? `${SEATING_LABEL[seating]} in this room`
+          : "Best spot right now",
     title: best.name,
     detail: there
       ? `${stillness(there, history, now)}, around ${Math.round(there.dbLevel)} dB.`
@@ -81,18 +94,30 @@ function compose(props: Props) {
   };
 }
 
-export function Answer(props: Props) {
+function toneOf({ plan, readings, intent, best, seat }: Props) {
+  const zone = findZone(plan, seat && readings[seat] ? seat : (best?.id ?? null));
+  const state = zone && readings[zone.id]?.state;
+  if (!state) return "brand";
+  return TONE[zone.use === "group" && intent === "talk" ? "Quiet" : state];
+}
+
+export function Answer({ children, ...props }: Props & { children: React.ReactNode }) {
   const { lead, title, detail } = compose(props);
   return (
-    <div>
-      <h1
-        aria-live="polite"
-        className="text-3xl leading-[1.02] font-medium tracking-[-0.03em] sm:text-5xl"
-      >
-        <span className="block text-muted">{lead}</span>
-        {title}
-      </h1>
-      <p className="mt-3 text-lg text-muted">{detail}</p>
+    <div
+      className={`answer flex flex-wrap items-end justify-between gap-x-5 gap-y-4 p-4 sm:gap-y-5 sm:rounded-lg sm:p-6 short:p-3 ${toneOf(props)}`}
+    >
+      <div>
+        <h1
+          aria-live="polite"
+          className="text-4xl leading-[1.02] title sm:text-5xl short:text-3xl"
+        >
+          <span className="block text-muted max-sm:text-xl max-sm:leading-tight">{lead}</span>
+          {title}
+        </h1>
+        <p className="mt-1.5 text-muted sm:mt-3 sm:text-lg">{detail}</p>
+      </div>
+      {children}
     </div>
   );
 }
