@@ -14,7 +14,7 @@ export function bandsFor(palette: Palette): Band[] {
   if (known) return known;
   const bands = CONTOUR_LEVELS.map((level, position) => {
     const tone = palette[TONE[stateOf(level)]];
-    const fill = mix(palette.surface, tone, TINT[position]);
+    const fill = mix(palette.raised, tone, TINT[position]);
     return {
       level,
       tone,

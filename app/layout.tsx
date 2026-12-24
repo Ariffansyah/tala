@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
+import { Newsreader } from "next/font/google";
 import "./globals.css";
+
+const title = Newsreader({ subsets: ["latin"], axes: ["opsz"], variable: "--font-title" });
 
 export const metadata: Metadata = {
   title: "Tala: find the quiet seat",
@@ -10,10 +13,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f4f0" },
-    { media: "(prefers-color-scheme: dark)", color: "#141413" },
-  ],
+  themeColor: "#3a1c31",
+  viewportFit: "cover",
 };
 
 const DISPLAY_SCRIPT = `(function(d,m){var t,s;try{t=localStorage.getItem("tala-theme");s=localStorage.getItem("tala-motion")}catch(e){}d.theme=t||(m("(prefers-color-scheme: dark)").matches?"dark":"light");d.motion=s||(m("(prefers-reduced-motion: reduce)").matches?"still":"moving")})(document.documentElement.dataset,matchMedia)`;
@@ -22,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      className={`${GeistSans.variable} ${GeistMono.variable} ${title.variable}`}
       suppressHydrationWarning
     >
       <head>

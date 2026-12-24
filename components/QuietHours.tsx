@@ -14,6 +14,7 @@ import {
   type QuietHour,
 } from "@/lib/history";
 import type { Plan } from "@/lib/plan";
+import { FILL } from "@/lib/tone";
 import { Choice } from "./Choice";
 
 const SCALE_DB = 80;
@@ -47,17 +48,21 @@ function Hours({ hours, hour }: { hours: QuietHour[]; hour: number | null }) {
               className="group hover:bg-surface"
               title={`From ${entry.minutes} one-minute averages`}
             >
-              <th scope="row" className="w-24 py-1.5 pl-1 text-left font-mono font-normal">
-                {hourLabel(entry.hour)}
-                {entry.hour === hour && <span className="ml-2 font-sans font-medium">now</span>}
+              <th scope="row" className="w-28 py-1.5 text-left font-normal tabular-nums">
+                <span
+                  className={isQuietest ? "rounded-sm bg-accent px-1 font-medium text-on-accent" : "px-1"}
+                >
+                  {hourLabel(entry.hour)}
+                </span>
+                {entry.hour === hour && <span className="ml-2 font-medium">now</span>}
               </th>
               <td className="py-1.5">
                 <div className="flex items-center gap-3 pr-16">
                   <div
-                    className={`h-2.5 rounded-r-lg ${isQuietest ? "bg-quiet" : "bg-edge"}`}
+                    className={`h-1 ${FILL[stateOf(entry.speechEnergy)]}`}
                     style={{ width: `${(entry.avgDb / scale) * 100}%` }}
                   />
-                  <span className="-mr-16 w-14 shrink-0 font-mono tabular-nums">
+                  <span className="-mr-16 w-14 shrink-0 tabular-nums">
                     {Math.round(entry.avgDb)} dB
                   </span>
                 </div>
@@ -95,7 +100,7 @@ function Days({ cells, day, hour }: { cells: Cell[]; day: number | null; hour: n
       <tbody>
         {byHour(cells).map((row) => (
           <tr key={row.hour}>
-            <th scope="row" className="text-left font-mono font-normal">
+            <th scope="row" className="text-left font-normal tabular-nums">
               {hourLabel(row.hour)}
             </th>
             {DAYS.map((one) => {
@@ -150,7 +155,7 @@ export function QuietHours({ plan, history, failed, onRetry, now, liveDb }: Prop
 
   return (
     <section aria-labelledby="hours-title">
-      <h2 id="hours-title" className="text-2xl font-medium tracking-tight sm:text-3xl">
+      <h2 id="hours-title" className="text-2xl title sm:text-3xl">
         {stretch
           ? `${zone ? `${zone.name}: quietest` : "Quietest"} from ${hourLabel(stretch.from)} to ${hourLabel(stretch.to)}`
           : "Quiet hours"}

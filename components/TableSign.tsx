@@ -6,6 +6,7 @@ import { RULE, USE_LABEL, type Zone } from "@/lib/plan";
 import { excess, WARM_AFTER_MS } from "@/lib/readings";
 import { periodText, type Period } from "@/lib/rules";
 import { heardLevel } from "@/lib/terrain";
+import { MOOD } from "@/lib/tone";
 import { useLowBattery } from "@/lib/useBattery";
 import { useNudgeNotice } from "@/lib/useNudgeNotice";
 import type { Sensor } from "@/lib/useSensor";
@@ -67,7 +68,9 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
       aria-labelledby="sign-title"
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-paper text-ink"
     >
-      <div className="flex h-full flex-col">
+      <div
+        className={`flex h-full flex-col ${reading && !sensor.silent ? MOOD[tooLoud ? reading.state : "Quiet"] : ""}`}
+      >
         <div className="flex items-start justify-between gap-4 p-5 sm:p-8">
           <p className="text-lg text-muted sm:text-xl">
             <span className="block font-medium text-ink">{zone.name}</span>
@@ -84,7 +87,7 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
         </div>
         <h2
           id="sign-title"
-          className="max-w-[16ch] px-5 text-[clamp(2.75rem,11vmin,7rem)] leading-[0.98] font-medium tracking-[-0.035em] sm:px-8"
+          className="max-w-[16ch] px-5 text-[clamp(2.75rem,11vmin,7rem)] leading-[0.98] title sm:px-8"
           aria-live="polite"
         >
           {nudged ? "Someone nearby asked for a little quiet." : message(zone, sensor)}
@@ -98,19 +101,19 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
             nudgedAt={nudgedAt}
           />
         </div>
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 p-5 sm:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-8">
           <p className="max-w-[44ch] text-sm text-muted sm:text-base">
             This device measures how loud the table is. It does not record, and no sound leaves it.
           </p>
           <div className="flex items-end gap-8">
             <p className="text-sm text-muted">
-              <span className="block font-mono text-3xl leading-none text-ink tabular-nums">
+              <span className="block title text-3xl leading-none text-ink tabular-nums">
                 {spikes}
               </span>
               {spikes === 1 ? "spike" : "spikes"} ignored
             </p>
             <p className="text-sm text-muted">
-              <span className="block font-mono text-3xl leading-none text-ink tabular-nums">
+              <span className="block title text-3xl leading-none text-ink tabular-nums">
                 {reading ? Math.round(reading.dbLevel) : 0}
               </span>
               dB, approximate

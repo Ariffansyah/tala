@@ -28,7 +28,7 @@ export function Share({ code }: { code: string }) {
         />
       )}
       <div className="min-w-64 flex-1">
-        <h2 id="share-title" className="text-2xl font-medium tracking-tight sm:text-3xl">
+        <h2 id="share-title" className="text-2xl title sm:text-3xl">
           Bring in more phones
         </h2>
         <p className="mt-3 max-w-prose text-muted">

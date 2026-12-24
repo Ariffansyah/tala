@@ -6,7 +6,7 @@ export function Notice({ title, children }: { title: string; children: React.Rea
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
       <main className="px-4 py-16 sm:px-8 sm:py-24">
-        <h1 className="max-w-2xl text-4xl font-medium tracking-tight sm:text-5xl">{title}</h1>
+        <h1 className="max-w-2xl text-4xl title sm:text-5xl">{title}</h1>
         <p className="mt-5 max-w-prose text-lg text-muted">{children}</p>
         <div className="mt-10 flex flex-wrap gap-3">
           <Link href="/" className="btn btn-primary">

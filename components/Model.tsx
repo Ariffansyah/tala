@@ -97,7 +97,7 @@ function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, pal
   });
 
   const zones = plan.zones.map((zone) => turn(zone, ROOM_WIDTH));
-  for (const { x, y, w, h } of zones)
+  for (const { x, y, w, h, use } of zones)
     polygon(
       context,
       [
@@ -106,7 +106,7 @@ function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, pal
         project(view, x + w - 0.12, y + h - 0.12),
         project(view, x + 0.12, y + h - 0.12),
       ],
-      palette.surface
+      palette[`floor-${use}`]
     );
 
   const face = (from: Point, to: Point, low: number, high: number, fill: string) =>
@@ -133,7 +133,7 @@ function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, pal
         [0, y + ((index + 1) * h) / mullions],
         0.75,
         2.05,
-        mix(palette.paper, palette.quiet, 0.1)
+        palette["floor-silent"]
       );
   }
   const cap = (points: readonly Point[]) =>

@@ -5,6 +5,7 @@ import { clockTime, countdown, minutesText } from "@/lib/clock";
 import type { Plan } from "@/lib/plan";
 import { bestSpot } from "@/lib/readings";
 import { periodText, rulesNow, type Period } from "@/lib/rules";
+import { MOOD } from "@/lib/tone";
 import { useNow } from "@/lib/useNow";
 import { usePhoneOrigin } from "@/lib/useOrigin";
 import { useRoom } from "@/lib/useRoom";
@@ -12,6 +13,7 @@ import { useRoomScreen } from "@/lib/useRoomScreen";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { DisplayToggles } from "./DisplayToggles";
 import { Horizon } from "./Horizon";
+import { LogoMark } from "./Logo";
 import { QrCode } from "./QrCode";
 import { StateMark } from "./StateMark";
 
@@ -26,7 +28,7 @@ function Countdown({ period, now }: { period: Period; now: number }) {
   if (period.kind === "silent") return null;
   return (
     <p className="shrink-0 sm:text-right">
-      <span className="block font-mono text-[clamp(2.125rem,10.5vmin,9rem)] leading-[0.96] tracking-[-0.04em] tabular-nums">
+      <span className="block title text-[clamp(2.125rem,10.5vmin,9rem)] leading-[0.96] tabular-nums">
         {countdown(period.endsAt - now)}
       </span>
       <span className="mt-[1vh] block text-lg text-muted sm:text-[clamp(1rem,2.6vmin,2rem)]">
@@ -43,7 +45,7 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
   const now = useNow(1000);
   const { plan, period } = useMemo(() => rulesNow(link.plan, now), [link.plan, now]);
   const room = { ...link, plan, period };
-  const { headline, warmth, calmMinutes, levelOf, nudgedAt } = useRoomScreen(room);
+  const { headline, mood, warmth, calmMinutes, levelOf, nudgedAt } = useRoomScreen(room);
   const [heldBest, setHeldBest] = useState<string>();
   const origin = usePhoneOrigin();
   const fullscreen = useSyncExternalStore(
@@ -64,9 +66,10 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
   ].filter((line) => typeof line === "string");
 
   return (
-    <main className="flex min-h-dvh flex-col overflow-x-clip">
+    <main className={`flex min-h-dvh flex-col overflow-x-clip ${mood ? MOOD[mood] : ""}`}>
       <div className="flex min-h-11 flex-wrap items-center gap-x-6 px-5 pt-3 sm:px-[4vw] sm:pt-[3vh]">
-        <p className="mr-auto font-mono text-lg sm:text-[clamp(1.25rem,2.6vmin,2rem)]">
+        <p className="mr-auto flex items-center gap-[0.5em] text-lg sm:text-[clamp(1.25rem,2.6vmin,2rem)]">
+          <LogoMark className="h-[1.3em]" />
           {code}
           {room.connection === "offline" && (
             <span className="ml-3 font-sans text-muted">Reconnecting</span>
@@ -86,7 +89,7 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
             <DisplayToggles />
           </div>
         )}
-        <p className="font-mono text-lg whitespace-nowrap tabular-nums sm:text-[clamp(1.25rem,2.6vmin,2rem)]">
+        <p className="title text-lg whitespace-nowrap tabular-nums sm:text-[clamp(1.25rem,2.6vmin,2rem)]">
           {now > 0 && clockTime(now)}
         </p>
       </div>
@@ -96,7 +99,7 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
           <h1
             aria-live="polite"
             data-warmth={warmth.toFixed(2)}
-            className="max-w-[18ch] text-[clamp(2.125rem,10.5vmin,9rem)] leading-[0.96] font-medium tracking-[-0.04em]"
+            className="max-w-[18ch] text-[clamp(2.125rem,10.5vmin,9rem)] leading-[0.96] title"
           >
             {headline}
           </h1>
@@ -131,14 +134,14 @@ export function Kiosk({ code, plan: serverPlan }: { code: string; plan: Plan }) 
         ))}
       </ul>
 
-      <div className="flex items-end justify-between gap-8 px-5 pt-[2vh] pb-5 sm:px-[4vw] sm:pb-[4vh]">
+      <div className="flex items-end justify-between gap-8 px-5 pt-[2vh] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-[4vw] sm:pb-[4vh]">
         {best && bestReading ? (
-          <p className="text-2xl leading-tight font-medium tracking-tight sm:text-[clamp(2rem,5vmin,4rem)]">
+          <p className="text-2xl leading-tight title sm:text-[clamp(2rem,5vmin,4rem)]">
             <span className="block text-muted">Best spot right now</span>
             <span className="flex flex-wrap items-center gap-x-[0.4em]">
               {best.name}
               <StateMark state={bestReading.state} className="size-[0.6em]" />
-              <span className="font-mono text-[0.7em] font-normal whitespace-nowrap tabular-nums">
+              <span className="text-[0.7em] font-normal whitespace-nowrap tabular-nums">
                 {Math.round(bestReading.dbLevel)} dB
               </span>
             </span>

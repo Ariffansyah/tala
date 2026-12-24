@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MOOD } from "@/lib/tone";
 import type { Room } from "@/lib/useRoom";
 import { useRoomScreen } from "@/lib/useRoomScreen";
 import { Horizon } from "./Horizon";
 
 export function RoomScreen({ code, room }: { code: string; room: Room }) {
-  const { headline, levelOf, nudgedAt } = useRoomScreen(room);
+  const { headline, mood, levelOf, nudgedAt } = useRoomScreen(room);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function RoomScreen({ code, room }: { code: string; room: Room }) {
   return (
     <section aria-labelledby="screen-title" className="room-screen">
       <div className="flex items-baseline justify-between gap-4">
-        <h2 id="screen-title" className="text-lg font-medium">
+        <h2 id="screen-title" className="title text-2xl">
           Room screen
         </h2>
         <a
@@ -42,9 +43,9 @@ export function RoomScreen({ code, room }: { code: string; room: Room }) {
       </div>
       <div
         aria-hidden="true"
-        className="relative mt-3 aspect-video overflow-hidden rounded-lg border border-edge"
+        className={`relative mt-3 aspect-video overflow-hidden rounded-lg border border-edge ${mood ? MOOD[mood] : ""}`}
       >
-        <p className="absolute top-4 left-4 max-w-[22ch] text-2xl leading-none font-medium tracking-tight text-balance">
+        <p className="absolute top-4 left-4 max-w-[22ch] text-2xl leading-none title text-balance">
           {headline}
         </p>
         <div className="absolute inset-x-0 bottom-0 h-3/5">

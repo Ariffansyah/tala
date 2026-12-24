@@ -62,7 +62,7 @@ export function YourRooms() {
                   <span className="flex min-w-0 items-center gap-1.5">
                     <StateMark state={spot.state} />
                     <span className="truncate">{spot.name}</span>
-                    <span className="font-mono tabular-nums">{spot.dbLevel}</span>
+                    <span className="tabular-nums">{spot.dbLevel}</span>
                     <span className="sr-only">decibels, {spot.state}, its quietest zone</span>
                   </span>
                 ) : (

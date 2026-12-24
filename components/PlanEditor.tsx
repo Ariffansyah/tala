@@ -245,7 +245,7 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       <div className="plan-fit">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 lg:flex-nowrap">
           <div>
-            <h1 className="text-3xl leading-none font-medium tracking-[-0.03em] sm:text-5xl">
+            <h1 className="text-3xl leading-none title sm:text-5xl">
               Match the plan to your room
             </h1>
             <p className="mt-3 max-w-prose text-muted">

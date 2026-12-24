@@ -35,7 +35,7 @@ export function MicSetup({ mic }: Props) {
         <div>
           <label htmlFor="mic-trim" className="flex justify-between">
             <span>Or match a sound meter</span>
-            <span className="font-mono text-muted tabular-nums">
+            <span className="text-muted tabular-nums">
               {trim > 0 ? "+" : ""}
               {trim} dB
             </span>

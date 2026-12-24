@@ -13,6 +13,9 @@ const TONES = [
   "quiet",
   "murmur",
   "loud",
+  "floor-silent",
+  "floor-quiet",
+  "floor-group",
 ] as const;
 
 export type Palette = Record<(typeof TONES)[number], string>;
@@ -51,8 +54,11 @@ export function readPalette(): Palette {
   return palette;
 }
 
-const channels = (hex: string) =>
-  [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
+// The CSS build shortens colours such as #ffffff to #fff.
+const channels = (hex: string) => {
+  const full = hex.length === 4 ? hex.replace(/[^#]/g, "$&$&") : hex;
+  return [1, 3, 5].map((start) => parseInt(full.slice(start, start + 2), 16));
+};
 
 export function mix(from: string, to: string, amount: number) {
   const target = channels(to);

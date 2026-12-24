@@ -124,7 +124,7 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader>
-        <p className="min-w-0 py-2 font-mono text-sm wrap-anywhere">{code}</p>
+        <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
         <nav aria-label="Room" className="ml-auto text-sm sm:ml-4">
           <Link href={`/room/${code}`} className="link inline-flex min-h-11 items-center">
             Back to the map
@@ -133,13 +133,13 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
       </SiteHeader>
       <main className="px-4 pt-6 pb-16 sm:px-8 sm:pt-8">
         <div className="walk-grid" style={planShape(sizeOf(plan))}>
-          <div>
+          <div className="brand self-start rounded-lg p-4 sm:p-6">
             <h1
               aria-live="polite"
-              className="text-3xl leading-[1.02] font-medium tracking-[-0.03em] sm:text-5xl"
+              className="text-3xl leading-[1.02] title sm:text-5xl"
             >
               <span className="block text-muted">{say.lead}</span>
-              <span className={measuring ? "font-mono tabular-nums" : ""}>{say.title}</span>
+              <span className={measuring ? "tabular-nums" : ""}>{say.title}</span>
             </h1>
             <p className="mt-3 max-w-prose text-lg text-muted">{say.detail}</p>
             {(sensor.problem || failed) && (

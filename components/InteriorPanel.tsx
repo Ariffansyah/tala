@@ -24,7 +24,7 @@ function Length({ id, label, value, limits: [min, max], onChange }: LengthProps)
     <div>
       <label htmlFor={id} className="flex justify-between text-sm">
         <span>{label}</span>
-        <span className="font-mono text-muted tabular-nums">{value} m</span>
+        <span className="text-muted tabular-nums">{value} m</span>
       </label>
       <input
         id={id}
@@ -61,10 +61,10 @@ export function InteriorPanel(props: Props) {
       {item ? (
         <section aria-labelledby="item-title" className="grid gap-3">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="item-title" className="text-lg font-medium">
+            <h2 id="item-title" className="title text-2xl">
               {ITEMS[item.kind].label}
             </h2>
-            <p className="font-mono text-sm text-muted tabular-nums">
+            <p className="text-sm text-muted tabular-nums">
               {isOpening(item) ? `${item.w + item.h} m` : `${item.w} by ${item.h} m`}
             </p>
           </div>

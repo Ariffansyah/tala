@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MINUTE_MS } from "./clock";
+import type { RoomState } from "./classifier";
 import { findZone, type Plan } from "./plan";
 import { excess, liveCount, Patience, type ZoneReadings } from "./readings";
 import type { Period } from "./rules";
@@ -77,5 +78,14 @@ export function useRoomScreen(source: Source) {
               ? "Quiet where it should be."
               : "It’s quiet in here.";
 
-  return { headline, warmth, calmMinutes, levelOf, nudgedAt };
+  const mood: RoomState | null =
+    liveCount(plan, readings) === 0
+      ? null
+      : warmth >= 0.5
+        ? "Loud"
+        : warmth > 0 || breaksRule(source)
+          ? "Murmur"
+          : "Quiet";
+
+  return { headline, mood, warmth, calmMinutes, levelOf, nudgedAt };
 }

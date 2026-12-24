@@ -10,6 +10,7 @@ import {
   type Rect,
   type Size,
   type Zone,
+  type ZoneUse,
 } from "@/lib/plan";
 
 export const SHEET_MARGIN = 0.4;
@@ -42,6 +43,12 @@ function pieces(zone: Zone, width: number, height: number): Piece[] {
     wall
   );
 }
+
+export const FLOOR: Record<ZoneUse, string> = {
+  silent: "fill-floor-silent",
+  quiet: "fill-floor-quiet",
+  group: "fill-floor-group",
+};
 
 const PIECE_CLASS: Record<Piece["kind"], string> = {
   top: "fill-raised stroke-ink/60",
@@ -126,7 +133,7 @@ function Opening({ item, place }: { item: Item; place: (rect: Rect) => Rect }) {
               y={pane.y}
               width={pane.w}
               height={pane.h}
-              className="fill-raised stroke-ink"
+              className="fill-floor-silent stroke-ink"
               vectorEffect="non-scaling-stroke"
             />
           );
@@ -222,7 +229,7 @@ export function Sheet({ plan, layer, seats, upright }: SheetProps & Orientation)
         y={zone.y + 0.12}
         width={zone.w - 0.24}
         height={zone.h - 0.24}
-        className="fill-surface"
+        className={FLOOR[zone.use]}
       />
     ));
 
