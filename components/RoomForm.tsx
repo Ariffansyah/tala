@@ -63,6 +63,8 @@ export function RoomForm() {
         placeholder="lab-204"
         autoComplete="off"
         autoCapitalize="none"
+        autoCorrect="off"
+        enterKeyHint="go"
         spellCheck={false}
         maxLength={40}
         aria-invalid={problem !== null}
@@ -77,16 +79,11 @@ export function RoomForm() {
         )}
       </p>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={() => void create()}
-        >
-          {busy ? "Creating" : "Create Room"}
-        </button>
-        <button type="submit" className="btn" disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
           Join Room
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void create()}>
+          {busy ? "Creating" : "Create Room"}
         </button>
       </div>
     </form>

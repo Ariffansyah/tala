@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { SUSTAINED_MS, WINDOW_MS } from "@/lib/classifier";
 import { DEFAULT_PLAN } from "@/lib/plan";
 import { EMIT_MS, readingFrom, type Reading } from "@/lib/readings";
 import { heardLevel } from "@/lib/terrain";
+import { MOOD } from "@/lib/tone";
 import { useAcoustics } from "@/lib/useAcoustics";
 import { useRoomScreen } from "@/lib/useRoomScreen";
 import { Horizon } from "./Horizon";
@@ -28,6 +30,12 @@ const FIELDS: Record<keyof Reading, string> = {
   state: "Quiet, Murmur or Loud",
   timestamp: "When it was measured",
 };
+
+const ROLES = [
+  ["seat", "I need a seat", "Open the room, read the best spot, and see when it is usually quiet."],
+  ["phone", "I have a spare phone", "Leave it on a table. It measures that zone while you study."],
+  ["owner", "I look after the room", "Draw the plan, set the rules, and put the room screen on a projector."],
+] as const;
 
 export function Landing() {
   const [message, setMessage] = useState<Reading | null>(null);
@@ -82,9 +90,9 @@ export function Landing() {
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
       <main>
-        <section className="sheet">
+        <section className="brand sheet">
           <div className="sheet-title">
-            <h1 className="text-[clamp(3rem,6.4vw,5.75rem)] leading-[0.95] font-medium tracking-[-0.04em]">
+            <h1 className="text-[clamp(3rem,6.4vw,5.75rem)] leading-[0.95] title">
               See where it&rsquo;s quiet.
             </h1>
             <p className="mt-5 max-w-[34ch] text-lg leading-snug text-muted">
@@ -92,6 +100,10 @@ export function Landing() {
               tables. Loudness readings leave them.{" "}
               <span className="whitespace-nowrap">Sound never does.</span>
             </p>
+          </div>
+          <div className="sheet-form page-paper">
+            <YourRooms />
+            <RoomForm />
           </div>
           <div className="sheet-listen">
             {listenButton}
@@ -117,15 +129,15 @@ export function Landing() {
                     <span
                       className={`flag-post flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-xs whitespace-nowrap md:text-sm ${
                         here
-                          ? "border-ink bg-ink font-medium text-paper"
-                          : "border-line bg-paper text-muted"
+                          ? "border-accent bg-accent font-medium text-on-accent"
+                          : "border-line bg-paper text-ink"
                       }`}
                     >
                       {here && snapshot && !silent ? (
                         <>
                           <StateMark state={snapshot.state} plain />
                           You
-                          <span className="font-mono font-normal tabular-nums">
+                          <span className="font-normal tabular-nums">
                             {Math.round(snapshot.dbLevel)}
                             <span className="sr-only"> decibels, {snapshot.state}</span>
                           </span>
@@ -141,15 +153,11 @@ export function Landing() {
               })}
             </ul>
           </div>
-          <div className="sheet-form">
-            <YourRooms />
-            <RoomForm />
-          </div>
         </section>
 
-        <section className="border-t border-line px-4 py-16 sm:px-8 sm:py-24">
+        <section className="px-4 py-16 sm:px-8 sm:py-24">
           <div className="grid gap-x-12 gap-y-5 lg:grid-cols-[3fr_2fr] lg:items-end">
-            <h2 className="max-w-[18ch] text-4xl leading-none font-medium tracking-[-0.03em] sm:text-6xl">
+            <h2 className="max-w-[18ch] text-4xl leading-none title sm:text-6xl">
               A dropped bottle is not a conversation.
             </h2>
             <p className="max-w-prose text-lg text-muted">
@@ -196,9 +204,9 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="grid gap-x-16 gap-y-10 border-t border-line px-4 py-16 sm:px-8 sm:py-24 lg:grid-cols-[2fr_3fr]">
+        <section className="grid gap-x-16 gap-y-10 bg-surface px-4 py-16 sm:px-8 sm:py-24 lg:grid-cols-[2fr_3fr]">
           <div>
-            <h2 className="max-w-[14ch] text-4xl leading-none font-medium tracking-[-0.03em] sm:text-5xl">
+            <h2 className="max-w-[14ch] text-4xl leading-none title sm:text-5xl">
               The sound stays on the phone.
             </h2>
             <p className="mt-6 max-w-prose text-lg text-muted">
@@ -215,12 +223,12 @@ export function Landing() {
             </caption>
             <tbody>
               {(Object.keys(FIELDS) as (keyof Reading)[]).map((field) => (
-                <tr key={field} className="border-t border-line align-baseline last:border-b">
+                <tr key={field} className="border-t border-edge/50 align-baseline last:border-b">
                   <th scope="row" className="py-3 pr-4 font-mono text-sm font-normal sm:text-base">
                     {field}
                   </th>
                   {reading && (
-                    <td className="py-3 pr-4 font-mono text-sm tabular-nums sm:text-base">
+                    <td className="py-3 pr-4 text-sm tabular-nums sm:text-base">
                       {reading[field]}
                     </td>
                   )}
@@ -233,9 +241,9 @@ export function Landing() {
           </table>
         </section>
 
-        <section className="border-t border-line px-4 py-16 sm:px-8 sm:py-24">
+        <section className="px-4 py-16 sm:px-8 sm:py-24">
           <div className="grid gap-x-12 gap-y-5 lg:grid-cols-[3fr_2fr]">
-            <h2 className="max-w-[16ch] text-4xl leading-none font-medium tracking-[-0.03em] sm:text-6xl">
+            <h2 className="max-w-[16ch] text-4xl leading-none title sm:text-6xl">
               Nobody has to shush anyone.
             </h2>
             <div>
@@ -249,10 +257,12 @@ export function Landing() {
               </a>
             </div>
           </div>
-          <div className="mt-10 overflow-hidden rounded-lg border border-edge">
+          <div
+            className={`mt-10 overflow-hidden rounded-lg border border-edge ${screen.mood ? MOOD[screen.mood] : "bg-raised"}`}
+          >
             <p
               aria-live="polite"
-              className="min-h-[2.4em] max-w-[22ch] text-balance px-4 pt-4 text-3xl leading-[1.05] font-medium tracking-tight sm:px-6 sm:pt-6 sm:text-5xl"
+              className="min-h-[2.4em] max-w-[22ch] text-balance px-4 pt-4 text-3xl leading-[1.05] title sm:px-6 sm:pt-6 sm:text-5xl"
             >
               {screen.headline}
             </p>
@@ -267,6 +277,24 @@ export function Landing() {
               ))}
             </ul>
           </div>
+        </section>
+
+        <section className="grid gap-x-16 gap-y-8 brand px-4 py-16 sm:px-8 sm:py-24 lg:grid-cols-[2fr_3fr]">
+          <h2 className="max-w-[14ch] text-4xl leading-none title sm:text-5xl">
+            Three ways to use a room.
+          </h2>
+          <ul className="border-b border-line">
+            {ROLES.map(([part, title, text]) => (
+              <li key={part} className="border-t border-line">
+                <Link href={`/guide#${part}`} className="group block py-6">
+                  <span className="text-2xl title underline decoration-transparent underline-offset-4 group-hover:decoration-current">
+                    {title}
+                  </span>
+                  <span className="mt-1 block max-w-prose text-muted">{text}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       </main>
       <SiteFooter />
