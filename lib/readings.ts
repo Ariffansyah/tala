@@ -103,6 +103,32 @@ export const roomTopic = (code: string) => `tala:${code}`;
 export const liveCount = (plan: Plan, readings: ZoneReadings) =>
   plan.zones.filter((zone) => readings[zone.id]).length;
 
+const UNSUITED = 1000;
+const UNMEASURED = 2000;
+
+export function rankZones(
+  plan: Plan,
+  readings: ZoneReadings,
+  intent: Intent,
+  held?: string,
+  earlier: ZoneReadings = {}
+): Zone[] {
+  const score = (zone: Zone) => {
+    const live = readings[zone.id];
+    const reading = live ?? earlier[zone.id];
+    const suited = (zone.use === "group") === (intent === "talk") ? 0 : UNSUITED;
+    if (!reading) return suited + UNMEASURED;
+    return (
+      suited +
+      RANK[reading.state] * 200 +
+      reading.dbLevel +
+      (live ? 0 : EARLIER_PENALTY) -
+      (zone.id === held ? HOLD_DB : 0)
+    );
+  };
+  return plan.zones.toSorted((a, b) => score(a) - score(b));
+}
+
 export function bestSpot(
   plan: Plan,
   readings: ZoneReadings,
@@ -110,22 +136,12 @@ export function bestSpot(
   held?: string,
   earlier: ZoneReadings = {}
 ): Zone | undefined {
-  const known = plan.zones.filter((zone) => readings[zone.id] ?? earlier[zone.id]);
-  const suited = known.filter((zone) => (zone.use === "group") === (intent === "talk"));
-  if (intent === "talk" && suited.length === 0)
+  const [first] = rankZones(plan, readings, intent, held, earlier).filter(
+    (zone) => readings[zone.id] ?? earlier[zone.id]
+  );
+  if (intent === "talk" && first?.use !== "group")
     return plan.zones.find((zone) => zone.use === "group");
-  const score = (zone: Zone) => {
-    const live = readings[zone.id];
-    const reading = live ?? earlier[zone.id];
-    if (!reading) return 0;
-    return (
-      RANK[reading.state] * 200 +
-      reading.dbLevel +
-      (live ? 0 : EARLIER_PENALTY) -
-      (zone.id === held ? HOLD_DB : 0)
-    );
-  };
-  return (suited.length > 0 ? suited : known).toSorted((a, b) => score(a) - score(b))[0];
+  return first;
 }
 
 export const loudestLevel = (readings: ZoneReadings) =>

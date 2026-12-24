@@ -28,12 +28,15 @@ import {
 } from "./interior.ts";
 import {
   advice,
+  bestVisits,
   byHour,
   calmMinutes,
   EARLIER_MS,
   earlierReadings,
   quietestStretch,
   sessionReport,
+  stoppedPhones,
+  trendOf,
   usualSpot,
   weekCsv,
   type Cell,
@@ -64,12 +67,15 @@ import {
   parseReading,
   parseZoneAverage,
   Patience,
+  rankZones,
   type ZoneReadings,
 } from "./readings.ts";
 import { entrance, middle, walkingOrder } from "./route.ts";
 import { isSilentAt, roundAt, rulesNow } from "./rules.ts";
 import { Signal } from "./signal.ts";
+import { MAX_ENTRIES, parseLog, weekOf } from "./studyLog.ts";
 import { heardLevel, REST_LEVEL, screenLevel } from "./terrain.ts";
+import { mix } from "./theme.ts";
 
 const ROOM = { db: 36, bandDb: 34 };
 const CLAP = { db: 84, bandDb: 70 };
@@ -286,6 +292,10 @@ test("the best spot fits what the person needs and does not flicker", () => {
   assert.equal(bestSpot(DEFAULT_PLAN, readings, "focus")?.id, "stacks");
   assert.equal(bestSpot(DEFAULT_PLAN, readings, "focus", "quiet-pod")?.id, "quiet-pod");
   assert.equal(bestSpot(DEFAULT_PLAN, readings, "talk")?.id, "lounge");
+  assert.deepEqual(
+    rankZones(DEFAULT_PLAN, readings, "focus").map(({ id }) => id),
+    ["stacks", "quiet-pod", "window-row", "lounge", "center-table", "corner-booth"]
+  );
 });
 
 test("the room screen stays cool for twenty seconds, then warms and cools again", () => {
@@ -505,6 +515,101 @@ test("history adds up by hour and names the zone that is usually quietest", () =
   assert.equal(usualSpot(DEFAULT_PLAN, week, 9), null);
 });
 
+test("a visit is planned from whole stays that were measured, and never in a group zone", () => {
+  const week = [
+    cell("stacks", 1, 9, 44),
+    cell("stacks", 1, 10, 40),
+    cell("stacks", 1, 11, 36),
+    cell("stacks", 1, 13, 20),
+    cell("window-row", 1, 9, 39),
+    cell("window-row", 1, 10, 39, { speechEnergy: 0.6 }),
+    cell("center-table", 1, 9, 10, { minutes: 5 }),
+    cell("lounge", 1, 9, 10),
+  ];
+  const stays = (hours: number, earliest?: number) =>
+    bestVisits(DEFAULT_PLAN, week, hours, earliest).map(({ zone, from, to, avgDb, state }) => [
+      zone.id,
+      from,
+      to,
+      avgDb,
+      state,
+    ]);
+  assert.deepEqual(stays(2), [
+    ["stacks", 10, 12, 38, "Quiet"],
+    ["window-row", 9, 11, 39, "Murmur"],
+  ]);
+  assert.deepEqual(stays(1, 10)[0], ["stacks", 13, 14, 20, "Quiet"]);
+  assert.deepEqual(stays(3, 10), []);
+});
+
+test("a trend needs a clear change over enough minutes", () => {
+  const now = 100 * MINUTE_MS;
+  const levels = (latest: number, before: number, count = 14) =>
+    Array.from({ length: count }, (_, ago) => ({
+      zoneId: "stacks",
+      at: now - ago * MINUTE_MS,
+      avgDb: ago < 5 ? latest : before,
+      speechEnergy: 0.2,
+    }));
+  assert.equal(trendOf(levels(50, 40), "stacks", now), "louder");
+  assert.equal(trendOf(levels(40, 50), "stacks", now), "quieter");
+  assert.equal(trendOf(levels(42, 40), "stacks", now), null);
+  assert.equal(trendOf(levels(50, 40, 6), "stacks", now), null);
+  assert.equal(trendOf(levels(50, 40), "lounge", now), null);
+});
+
+test("the front desk hears about a phone that stopped, not about a walk or a live phone", () => {
+  const now = 100 * MINUTE_MS;
+  const listened = (zoneId: string, ...ago: number[]) =>
+    ago.map((minutes) => ({
+      zoneId,
+      at: now - minutes * MINUTE_MS,
+      avgDb: 40,
+      speechEnergy: 0.2,
+    }));
+  const recent = [
+    ...listened("stacks", 4, 5, 6),
+    ...listened("window-row", 4, 5, 6),
+    ...listened("quiet-pod", 1, 2, 3),
+    ...listened("lounge", 5),
+    ...listened("center-table", 20, 21, 22),
+  ];
+  const live = {
+    "window-row": {
+      zoneId: "window-row",
+      dbLevel: 40,
+      speechEnergy: 0.2,
+      state: "Quiet" as const,
+      timestamp: now,
+    },
+  };
+  assert.deepEqual(
+    stoppedPhones(DEFAULT_PLAN, live, recent, now).map(({ zone, at }) => [zone.id, at]),
+    [["stacks", now - 4 * MINUTE_MS]]
+  );
+});
+
+test("the study log counts the last seven days and survives junk", () => {
+  const day = 24 * 60 * MINUTE_MS;
+  const now = 30 * day;
+  const entry = (daysAgo: number, quiet: number, measured: number) => ({
+    zone: "Stacks",
+    endedAt: now - daysAgo * day,
+    minutes: 25,
+    quiet,
+    measured,
+  });
+  assert.deepEqual(weekOf([entry(1, 20, 25), entry(2, 0, 0), entry(8, 0, 25)], now), {
+    sessions: 2,
+    minutes: 50,
+    quietShare: 0.8,
+  });
+  assert.equal(weekOf([entry(2, 0, 0)], now).quietShare, null);
+  assert.deepEqual(parseLog("not json"), []);
+  assert.deepEqual(parseLog(JSON.stringify([{ zone: 1 }, entry(1, 1, 1)])), [entry(1, 1, 1)]);
+  assert.equal(parseLog(JSON.stringify(Array(99).fill(entry(1, 1, 1)))).length, MAX_ENTRIES);
+});
+
 test("advice speaks up only when enough readings contradict the rule", () => {
   const week = [
     cell("stacks", 1, 9, 50, { minutes: 100, talk: 10 }),
@@ -695,4 +800,9 @@ test("a new piece lands in free space", () => {
   const first = placeItem(newItem("tables", HALL), [], HALL)!;
   const second = placeItem(newItem("tables", HALL), [first], HALL)!;
   assert.ok(Math.abs(second.x - first.x) >= first.w || Math.abs(second.y - first.y) >= first.h);
+});
+
+test("mixing reads the short colours the CSS build writes", () => {
+  assert.equal(mix("#fff", "#000000", 0.5), "#808080");
+  assert.equal(mix("#1a2b3c", "#fff", 0), "#1a2b3c");
 });

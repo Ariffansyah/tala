@@ -10,15 +10,43 @@ const SEAM_S = 1;
 export const maskGain = (speech: number) =>
   IDLE_GAIN + (FULL_GAIN - IDLE_GAIN) * clamp((speech - MURMUR_AT) / (0.85 - MURMUR_AT), 0, 1);
 
-function brownNoise(context: AudioContext) {
+export type MaskSound = "brown" | "pink" | "white";
+
+export const MASK_SOUND: Record<MaskSound, string> = {
+  brown: "Deep, like a far waterfall",
+  pink: "Even, like steady rain",
+  white: "Bright, like a fan",
+};
+
+// The gains make all three equally loud once weighted for the ear.
+const NOISE: Record<MaskSound, () => (white: number) => number> = {
+  brown() {
+    let last = 0;
+    return (white) => {
+      last = (last + 0.02 * white) / 1.02;
+      return last * 3.5;
+    };
+  },
+  pink() {
+    let slow = 0;
+    let middle = 0;
+    let fast = 0;
+    return (white) => {
+      slow = 0.99765 * slow + white * 0.099046;
+      middle = 0.963 * middle + white * 0.2965164;
+      fast = 0.57 * fast + white * 1.0526913;
+      return (slow + middle + fast + white * 0.1848) * 0.088;
+    };
+  },
+  white: () => (white) => white * 0.23,
+};
+
+function noise(context: AudioContext, sound: MaskSound) {
   const length = LOOP_S * context.sampleRate;
   const seam = SEAM_S * context.sampleRate;
   const raw = new Float32Array(length + seam);
-  let last = 0;
-  for (let i = 0; i < raw.length; i += 1) {
-    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-    raw[i] = last * 3.5;
-  }
+  const next = NOISE[sound]();
+  for (let i = 0; i < raw.length; i += 1) raw[i] = next(Math.random() * 2 - 1);
   const buffer = context.createBuffer(1, length, context.sampleRate);
   const output = buffer.getChannelData(0);
   output.set(raw.subarray(0, length));
@@ -35,9 +63,9 @@ export type FocusMask = {
   stop: () => void;
 };
 
-export function startMask(volume: number): FocusMask {
+export function startMask(volume: number, sound: MaskSound): FocusMask {
   const context = new AudioContext();
-  const source = new AudioBufferSourceNode(context, { buffer: brownNoise(context), loop: true });
+  const source = new AudioBufferSourceNode(context, { buffer: noise(context, sound), loop: true });
   const gain = new GainNode(context, { gain: 0 });
   const output = new GainNode(context, { gain: volume });
   source.connect(gain).connect(output).connect(context.destination);

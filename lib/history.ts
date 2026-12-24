@@ -1,4 +1,4 @@
-import { stateOf } from "./classifier.ts";
+import { stateOf, type RoomState } from "./classifier.ts";
 import { MINUTE_MS } from "./clock.ts";
 import { findZone, type Plan, type Zone, type ZoneUse } from "./plan.ts";
 import type { Reading, ZoneReadings } from "./readings.ts";
@@ -20,6 +20,10 @@ export type Minute = { zoneId: string; at: number; avgDb: number; speechEnergy: 
 
 export type History = { week: Cell[]; recent: Minute[] };
 
+export type Trend = "louder" | "quieter";
+
+export type Visit = { zone: Zone; from: number; to: number; avgDb: number; state: RoomState };
+
 export type Advice = { zone: Zone; share: number; hour: number; use: ZoneUse };
 
 export const RECENT_MINUTES = 60;
@@ -32,6 +36,13 @@ const MAX_GAP_MINUTES = 3;
 const ADVICE_MINUTES = 120;
 const OFTEN = 0.25;
 const RARELY = 0.05;
+const TREND_MINUTES = 5;
+const TREND_BEFORE = 15;
+const TREND_DB = 4;
+const MIN_TREND = 3;
+const STOPPED_WITHIN = 15;
+const STOPPED_AFTER = 2;
+const MAX_VISITS = 3;
 
 export function calmMinutes(recent: readonly Minute[], zoneId: string, now: number) {
   const minutes = recent.filter((minute) => minute.zoneId === zoneId).toSorted((a, b) => b.at - a.at);
@@ -44,6 +55,39 @@ export function calmMinutes(recent: readonly Minute[], zoneId: string, now: numb
     since = minute.at;
   }
   return Math.round((now - since) / MINUTE_MS);
+}
+
+export function trendOf(recent: readonly Minute[], zoneId: string, now: number): Trend | null {
+  const levelBetween = (from: number, to: number) => {
+    const levels = recent
+      .filter((minute) => {
+        const age = (now - minute.at) / MINUTE_MS;
+        return minute.zoneId === zoneId && age >= from && age < to;
+      })
+      .map((minute) => minute.avgDb);
+    return levels.length < MIN_TREND ? null : levels.reduce((sum, db) => sum + db, 0) / levels.length;
+  };
+  const latest = levelBetween(-1, TREND_MINUTES);
+  const before = levelBetween(TREND_MINUTES, TREND_BEFORE);
+  if (latest === null || before === null || Math.abs(latest - before) < TREND_DB) return null;
+  return latest > before ? "louder" : "quieter";
+}
+
+export function stoppedPhones(
+  plan: Plan,
+  readings: ZoneReadings,
+  recent: readonly Minute[],
+  now: number
+) {
+  return plan.zones.flatMap((zone) => {
+    if (readings[zone.id]) return [];
+    const times = recent
+      .filter(({ zoneId, at }) => zoneId === zone.id && now - at < STOPPED_WITHIN * MINUTE_MS)
+      .map(({ at }) => at);
+    const at = Math.max(...times);
+    // One or two readings come from a walk through the room, not from a phone left there.
+    return times.length < MIN_TREND || now - at < STOPPED_AFTER * MINUTE_MS ? [] : [{ zone, at }];
+  });
 }
 
 export function earlierReadings(
@@ -113,6 +157,30 @@ export function usualSpot(plan: Plan, week: readonly Cell[], hour: number) {
   if (usual.length < 2) return null;
   const { key, avgDb } = usual.reduce((best, entry) => (entry.avgDb < best.avgDb ? entry : best));
   return { zone: findZone(plan, key)!, avgDb };
+}
+
+export function bestVisits(
+  plan: Plan,
+  week: readonly Cell[],
+  hours: number,
+  earliest = 0
+): Visit[] {
+  const visits = plan.zones.flatMap((zone) => {
+    if (zone.use === "group") return [];
+    const known = byHour(week.filter((cell) => cell.zoneId === zone.id)).filter(
+      (entry) => entry.minutes >= ENOUGH_MINUTES
+    );
+    const stays = known.flatMap(({ hour: from }): Visit[] => {
+      const to = from + hours;
+      const stay = known.filter(({ hour }) => hour >= from && hour < to);
+      if (from < earliest || stay.length < hours) return [];
+      const mean = (field: "avgDb" | "speechEnergy") =>
+        stay.reduce((sum, entry) => sum + entry[field], 0) / hours;
+      return [{ zone, from, to, avgDb: mean("avgDb"), state: stateOf(mean("speechEnergy")) }];
+    });
+    return stays.toSorted((a, b) => a.avgDb - b.avgDb).slice(0, 1);
+  });
+  return visits.toSorted((a, b) => a.avgDb - b.avgDb).slice(0, MAX_VISITS);
 }
 
 export function advice(plan: Plan, week: readonly Cell[]): Advice[] {
