@@ -1,15 +1,18 @@
+<img src="public/logo.svg" alt="Tala" height="48">
+
 # Tala
 
 A live noise map for libraries, coding labs, and shared study rooms. Spare phones sit on the tables and measure how loud it is. Everyone else sees where it is quiet right now. Audio is never recorded, stored, or sent.
 
 Built for Cosmo Hacks 2026, Tech for Student & Community Life.
 
-Nothing on screen is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier.
+Nothing in a room is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier. The only made-up readings are on the example map in the guide, which says so.
 
 | Route | What it is for |
 | --- | --- |
 | `/` | Create or join a room, or let the page listen to the room you are in. That reading stays in the browser. |
-| `/room/[code]` | The live floor plan: best spot, last hour per zone, focus mask, silent nudge, and quiet hours. |
+| `/guide` | How to use Tala: read the map, find a seat, leave a phone, run a room, and fix common problems. |
+| `/room/[code]` | The live floor plan or a ranked list: best spot, last hour per zone, visit planner, focus mask, silent nudge, and quiet hours. |
 | `/room/[code]/kiosk` | The room screen for a projector or an old tablet. |
 | `/room/[code]/walk` | Fill the whole map with one phone. It leads you from zone to zone and measures each for 15 seconds. |
 | `/room/[code]/desk` | The front desk, for the room's owner: floor plan, phones, focus rounds, silent hours, and a message to the room. |
@@ -17,12 +20,20 @@ Nothing on screen is simulated. Every reading comes from a microphone that is li
 
 ## What it does
 
+Colour carries meaning. The card with the best spot is aubergine while it is quiet there, bronze at a murmur, and garnet when it is loud. The floor of a zone shows its house rule: plum for no talking, pale plum for low voices, cream for group work. Gold marks the best spot and the quietest hours.
+
 For someone looking for a seat:
 
 - The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn dashed and marked with their age, then the zone that is usually quietest at this hour.
+- Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first.
+- A zone says when it is getting louder or quieter, and how loud it usually is at this hour.
+- Plan a visit takes a day and a length, and names the zones and hours that are usually quietest. It uses that weekday when it has enough readings, and every day when it does not.
 - Sit here puts a dot on the map. Dots are people who checked in and still have the page open, not a count of free chairs. A seat sends its zone and nothing else.
 - Tell me when it's quiet speaks up after a loud zone has been calm for 2 minutes. Share this spot sends a friend a link that opens on that zone.
-- A 25 or 50 minute timer ends with a report of how many of those minutes were quiet at your seat.
+- A 25 or 50 minute timer ends with a report of how many of those minutes were quiet at your seat. Add it to the study log to see your week.
+- The study view is for a phone lying beside a book: large time, the screen stays on where the browser allows it, and the whole screen changes colour when voices rise at your seat. It works upright and on its side.
+- On a phone the room has three tabs in reach of a thumb: Find, My seat, and Best times. Swipe a zone down, or press back, to close it.
+- The focus mask covers voices with a deep, even, or bright sound, and rises when your zone gets loud.
 - Ask them for quiet shows a message on the phone at one table. The silent nudge goes to the whole room. Neither says who asked.
 - The start page lists the rooms you have visited, quietest first.
 
@@ -30,7 +41,7 @@ For the phone on a table: it buzzes after 20 seconds of talk where talk is not a
 
 For the owner, at the front desk:
 
-- See which zones have a phone listening, and get a QR code that opens the room on one zone.
+- See which zones have a phone listening, get a warning when one stops, and get a QR code that opens the room on one zone.
 - Run focus rounds of 25 or 50 minutes. Every low-voice zone turns silent, the room screen counts down, and talking is fine in the breaks.
 - Set daily silent hours, or show a message on the map and the room screen.
 - Read where the plan and the measurements disagree, and change that rule with one button.
@@ -60,6 +71,8 @@ Browsers only open a microphone on `https` or `localhost`, so a phone cannot lis
 - Import the project in Vercel, add the same three variables, and deploy. Redeploy after changing them.
 - For one afternoon, run `pnpm build && pnpm start` and point a tunnel at it, for example `cloudflared tunnel --url http://localhost:3000`. The address is new each time.
 
+The build downloads the title font from Google Fonts, so build with an internet connection. Visitors get the font from your own site.
+
 Open Tala on that address and the QR codes for phones appear.
 
 ## Set up a room
@@ -86,7 +99,7 @@ Walls are straight, and pieces turn in quarter turns. Print the signs again afte
 - `lib/engine.ts` reads an `AnalyserNode` (FFT 2048) every 50 ms. `lib/loudness.ts` turns that into the A-weighted level a sound meter shows, and the level between 300 Hz and 3 kHz, where voices are.
 - `lib/classifier.ts` looks at the last 15 seconds and takes the level that was reached for at least 3 of them. A clap, a cough, or a chair scrape is over too soon to count. A conversation gets there with its pauses. Steady sound such as ventilation is taken out of the voice level, so a room with a fan can still read Quiet.
 - `lib/readings.ts` compares each zone with its house rule. Talk in a group zone never warms the room screen. Talk in a quiet zone does after 20 seconds. `lib/rules.ts` swaps the house rules during silent hours and focus rounds, and puts them back afterwards.
-- `lib/history.ts` turns the saved minutes into quiet hours, the usual quietest zone, the timer's report, and the front desk's advice. An hour counts once it has 10 measured minutes, and advice needs 2 hours of readings from that zone.
+- `lib/history.ts` turns the saved minutes into quiet hours, the usual quietest zone, the timer's report, and the front desk's advice. An hour counts once it has 10 measured minutes, and advice needs 2 hours of readings from that zone. A trend compares the last 5 minutes with the 10 before, and speaks up at a difference of 4 dB.
 - The limits were checked on seven recorded conversations and 56 recorded room noises, from the AMI corpus, Wikimedia Commons, and ESC-50.
 - Decibels stay approximate, because browsers do not expose calibrated levels.
 
@@ -97,7 +110,7 @@ Walls are straight, and pieces turn in quarter turns. Print the signs again afte
 - Tables are closed to the public key. All reads and writes go through route handlers that validate input.
 - History keeps at most one average per zone per minute. A room accepts one nudge every 20 seconds, enforced in Postgres.
 - Live readings and seats go between browsers over a public broadcast channel, so a person with the code could send false ones. Receivers validate every payload.
-- The timer, the list of visited rooms, and the microphone setting stay in the browser.
+- The timer, the study log, the list of visited rooms, and the microphone setting stay in the browser.
 
 ## Free tier use
 
