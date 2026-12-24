@@ -22,6 +22,7 @@ const SEAT: Item[] = [
   ["Open the room", "Scan the code on a sign, or type the room code on the start page and choose Join Room."],
   ["Read the name at the top", "That is the best spot right now. Switch to Place to talk for a call or group work, or pick a kind of seat, such as computers."],
   ["Compare before you walk", "Tap a zone for its last hour and what is usual at this time. List puts every zone in order, quietest first."],
+  ["Or say what you need", "Type it in the bar at the bottom, such as two hours at a computer tomorrow, or it is too loud here. Tala finds the place, checks you in, starts the timer or turns on the mask. The bar shows when the room’s server has a helper set up. What you type goes to Groq, an AI service."],
   ["Tap Sit here when you sit down", "Your dot appears on the map. It sends your zone and nothing else, and it goes when you close the page. On a phone, My seat opens."],
   ["Set the timer if you want one", "It runs 25 or 50 minutes, then shows how much of that time was quiet. Add it to your log to keep it on this device."],
   ["Leave the phone beside your book", "Open the study view. It shows the time in large numbers, keeps the screen on, and changes colour when voices rise, so one glance is enough."],

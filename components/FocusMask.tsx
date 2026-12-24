@@ -1,64 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { MURMUR_AT } from "@/lib/classifier";
-import {
-  MASK_SOUND,
-  maskGain,
-  startMask,
-  type FocusMask as Mask,
-  type MaskSound,
-} from "@/lib/mask";
-import { store, useStored } from "@/lib/stored";
+import { MASK_SOUND, maskGain } from "@/lib/mask";
+import type { Mask } from "@/lib/useMask";
 import { Choice } from "./Choice";
 
-const START_VOLUME = 0.7;
-const SOUND_KEY = "tala-mask-sound";
 const SOUNDS = Object.entries(MASK_SOUND);
 
-const isSound = (value: string | null): value is MaskSound =>
-  value !== null && Object.hasOwn(MASK_SOUND, value);
+type Props = { mask: Mask; speech: number; follows: string; listening: boolean };
 
-type Props = { speech: number; follows: string; listening: boolean };
-
-export function FocusMask({ speech, follows, listening }: Props) {
-  const mask = useRef<Mask | null>(null);
-  const [on, setOn] = useState(false);
-  const [volume, setVolume] = useState(START_VOLUME);
-  const stored = useStored(SOUND_KEY);
-  const sound = isSound(stored) ? stored : "brown";
-
-  useEffect(() => {
-    mask.current?.follow(speech);
-  }, [speech, on, sound]);
-
-  useEffect(
-    () => () => {
-      mask.current?.stop();
-      mask.current = null;
-    },
-    []
-  );
-
-  const toggle = () => {
-    if (mask.current) {
-      mask.current.stop();
-      mask.current = null;
-    } else {
-      mask.current = startMask(volume, sound);
-    }
-    setOn(mask.current !== null);
-  };
-
-  const pick = (next: string) => {
-    if (!isSound(next)) return;
-    if (mask.current) {
-      mask.current.stop();
-      mask.current = startMask(volume, next);
-    }
-    store(SOUND_KEY, next);
-  };
-
+export function FocusMask({ mask, speech, follows, listening }: Props) {
+  const { on, sound, volume } = mask;
   return (
     <section aria-labelledby="mask-title" className="grid gap-4">
       <div>
@@ -76,8 +28,13 @@ export function FocusMask({ speech, follows, listening }: Props) {
             : "Best with headphones."}
         </p>
       </div>
-      <Choice label="Mask sound" hideLabel value={sound} onChange={pick} options={SOUNDS} />
-      <button type="button" className="btn" aria-pressed={on} onClick={toggle}>
+      <Choice label="Mask sound" hideLabel value={sound} onChange={mask.pick} options={SOUNDS} />
+      <button
+        type="button"
+        className="btn"
+        aria-pressed={on}
+        onClick={() => (on ? mask.stop() : mask.start())}
+      >
         {on ? "Turn the mask off" : "Turn the mask on"}
       </button>
       {on && (
@@ -95,11 +52,7 @@ export function FocusMask({ speech, follows, listening }: Props) {
             max="1"
             step="0.05"
             value={volume}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              setVolume(next);
-              mask.current?.setVolume(next);
-            }}
+            onChange={(event) => mask.setVolume(Number(event.target.value))}
             className="h-11"
           />
         </div>

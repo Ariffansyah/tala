@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#3a1c31",
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 const DISPLAY_SCRIPT = `(function(d,m){var t,s;try{t=localStorage.getItem("tala-theme");s=localStorage.getItem("tala-motion")}catch(e){}d.theme=t||(m("(prefers-color-scheme: dark)").matches?"dark":"light");d.motion=s||(m("(prefers-reduced-motion: reduce)").matches?"still":"moving")})(document.documentElement.dataset,matchMedia)`;

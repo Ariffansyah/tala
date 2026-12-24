@@ -183,6 +183,22 @@ export function bestVisits(
   return visits.toSorted((a, b) => a.avgDb - b.avgDb).slice(0, MAX_VISITS);
 }
 
+export function visitsOn(
+  plan: Plan,
+  week: readonly Cell[],
+  ahead: number,
+  hours: number,
+  now: number
+) {
+  const date = new Date(now);
+  const day = (((date.getDay() || 7) - 1 + ahead) % 7) + 1;
+  const earliest = ahead === 0 ? date.getHours() + 1 : 0;
+  const thatDay = bestVisits(plan, week.filter((cell) => cell.day === day), hours, earliest);
+  return thatDay.length > 0
+    ? { day, visits: thatDay, fromThatDay: true }
+    : { day, visits: bestVisits(plan, week, hours, earliest), fromThatDay: false };
+}
+
 export function advice(plan: Plan, week: readonly Cell[]): Advice[] {
   return plan.zones.flatMap((zone) => {
     const cells = week.filter((cell) => cell.zoneId === zone.id);

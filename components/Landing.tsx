@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SUSTAINED_MS, WINDOW_MS } from "@/lib/classifier";
+import { clockTime } from "@/lib/clock";
+import { CLOSES, exampleReadings, OPENS } from "@/lib/exampleDay";
 import { DEFAULT_PLAN } from "@/lib/plan";
-import { EMIT_MS, readingFrom, type Reading } from "@/lib/readings";
+import { bestSpot, EMIT_MS, readingFrom, type Reading } from "@/lib/readings";
 import { heardLevel } from "@/lib/terrain";
+import { setStill, useStill } from "@/lib/theme";
 import { MOOD } from "@/lib/tone";
 import { useAcoustics } from "@/lib/useAcoustics";
 import { useRoomScreen } from "@/lib/useRoomScreen";
@@ -21,6 +24,8 @@ import { YourRooms } from "./YourRooms";
 const PLAN = DEFAULT_PLAN;
 const ZONE_IDS = PLAN.zones.map((zone) => zone.id);
 const HERE = "center-table";
+const HOUR_STEP = 0.25;
+const HOUR_STEP_MS = 450;
 
 const FIELDS: Record<keyof Reading, string> = {
   zoneId: "Which spot on the plan",
@@ -49,10 +54,29 @@ export function Landing() {
 
   const { snapshot, silent } = mic;
   const signal = mic.engine?.signal;
+  const example = mic.status === "idle";
+  const still = useStill();
+  const [hour, setHour] = useState(10);
+  const [paused, setPaused] = useState(false);
+  const playing = !paused && !still;
+  const day = useMemo(() => exampleReadings(hour), [hour]);
+  const calmest = bestSpot(PLAN, day, "focus");
+  const time = clockTime(new Date(2026, 0, 1, 0, hour * 60).getTime());
+
+  useEffect(() => {
+    if (!example || !playing) return;
+    const timer = setInterval(
+      () => setHour((now) => (now >= CLOSES ? OPENS : now + HOUR_STEP)),
+      HOUR_STEP_MS
+    );
+    return () => clearInterval(timer);
+  }, [example, playing]);
+
   const signalOf = useCallback((id: string) => (id === HERE ? signal : undefined), [signal]);
   const levelOf = useCallback(
-    (id: string) => heardLevel(signalOf(id)?.latest?.speechEnergy),
-    [signalOf]
+    (id: string) =>
+      heardLevel(example ? day[id]?.speechEnergy : signalOf(id)?.latest?.speechEnergy),
+    [example, day, signalOf]
   );
   const reading = snapshot && !silent ? message : null;
   const screen = useRoomScreen({
@@ -80,8 +104,8 @@ export function Landing() {
     mic.problem ??
     (mic.status === "starting"
       ? "Waiting for the microphone. If the browser asks, choose Allow."
-      : mic.status === "idle"
-        ? "The drawing stays flat until a microphone hears something. Nothing leaves this browser."
+      : example
+        ? "Hear your own room. It stays in this browser."
         : silent
           ? "No sound is arriving. Check that the microphone is not muted."
           : "That hill is your room, live. Clap once, then talk for ten seconds.");
@@ -105,53 +129,89 @@ export function Landing() {
             <YourRooms />
             <RoomForm />
           </div>
-          <div className="sheet-listen">
-            {listenButton}
-            <p
-              role="status"
-              className={`mt-3 min-h-10 max-w-[38ch] text-sm ${mic.problem || silent ? "font-medium" : "text-muted"}`}
-            >
-              {guide}
-            </p>
-          </div>
           <div className="sheet-model" style={{ aspectRatio: MODEL_RATIO }}>
-            <Model plan={PLAN} levelOf={levelOf} signalOf={signalOf} flags={flags} />
+            <Model
+              plan={PLAN}
+              levelOf={levelOf}
+              signalOf={signalOf}
+              flags={flags}
+              hour={example ? hour : undefined}
+            />
             <ul ref={flags} aria-label="Zones on an example floor plan">
               {PLAN.zones.map((zone) => {
-                const here = zone.id === HERE;
+                const marked = zone.id === (example ? calmest?.id : HERE);
+                const heard = example ? day[zone.id] : zone.id === HERE && !silent && snapshot;
                 return (
                   <li
                     key={zone.id}
                     data-flag={zone.id}
-                    className={`flag ${here ? "" : "max-md:hidden"}`}
+                    className={`flag ${marked ? "z-1" : "max-md:hidden"}`}
                     style={flagStyle(zone)}
                   >
                     <span
-                      className={`flag-post flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-xs whitespace-nowrap md:text-sm ${
-                        here
+                      className={`flag-post flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-xs whitespace-nowrap transition-colors duration-500 md:text-sm ${
+                        marked
                           ? "border-accent bg-accent font-medium text-on-accent"
                           : "border-line bg-paper text-ink"
                       }`}
                     >
-                      {here && snapshot && !silent ? (
-                        <>
-                          <StateMark state={snapshot.state} plain />
-                          You
-                          <span className="font-normal tabular-nums">
-                            {Math.round(snapshot.dbLevel)}
-                            <span className="sr-only"> decibels, {snapshot.state}</span>
-                          </span>
-                        </>
-                      ) : here ? (
-                        "You are here"
-                      ) : (
-                        zone.name
+                      {heard && <StateMark state={heard.state} plain />}
+                      {example || !marked ? zone.name : heard ? "You" : "You are here"}
+                      {heard && (
+                        <span className="font-normal tabular-nums">
+                          {Math.round(heard.dbLevel)}
+                          <span className="sr-only"> decibels, {heard.state}</span>
+                        </span>
                       )}
                     </span>
                   </li>
                 );
               })}
             </ul>
+          </div>
+          <div className="sheet-listen">
+            {example && (
+              <div className="mb-4">
+                <div className="flex items-end gap-4 max-md:justify-between">
+                  <p className="text-5xl leading-none title tabular-nums">{time}</p>
+                  <button
+                    type="button"
+                    aria-label={`${playing ? "Pause" : "Play"} the example day`}
+                    className="link -my-2 min-h-11 min-w-11 text-sm"
+                    onClick={() => {
+                      if (still) setStill(false);
+                      setPaused(playing);
+                    }}
+                  >
+                    {playing ? "Pause" : "Play"}
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Time of the example day"
+                  aria-valuetext={`${time}, calmest at ${calmest?.name}`}
+                  min={OPENS}
+                  max={CLOSES}
+                  step={HOUR_STEP}
+                  value={hour}
+                  onChange={(event) => {
+                    setPaused(true);
+                    setHour(Number(event.target.value));
+                  }}
+                  className="h-11 w-full min-[75rem]:w-60"
+                />
+                <p className="text-sm text-muted">
+                  An example day with made-up readings. Gold marks the calmest seat.
+                </p>
+              </div>
+            )}
+            {listenButton}
+            <p
+              role="status"
+              className={`mt-3 max-w-[38ch] text-sm ${mic.problem || silent ? "font-medium" : "text-muted"}`}
+            >
+              {guide}
+            </p>
           </div>
         </section>
 

@@ -6,11 +6,11 @@ A live noise map for libraries, coding labs, and shared study rooms. Spare phone
 
 Built for Cosmo Hacks 2026, Tech for Student & Community Life.
 
-Nothing in a room is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier. The only made-up readings are on the example map in the guide, which says so.
+Nothing in a room is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier. The only made-up readings are the example day on the start page and the example map in the guide, and both say so.
 
 | Route | What it is for |
 | --- | --- |
-| `/` | Create or join a room, or let the page listen to the room you are in. That reading stays in the browser. |
+| `/` | Create or join a room, play through an example day, or let the page listen to the room you are in. That reading stays in the browser. |
 | `/guide` | How to use Tala: read the map, find a seat, leave a phone, run a room, and fix common problems. |
 | `/room/[code]` | The live floor plan or a ranked list: best spot, last hour per zone, visit planner, focus mask, silent nudge, and quiet hours. |
 | `/room/[code]/kiosk` | The room screen for a projector or an old tablet. |
@@ -25,6 +25,7 @@ Colour carries meaning. The card with the best spot is aubergine while it is qui
 For someone looking for a seat:
 
 - The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn dashed and marked with their age, then the zone that is usually quietest at this hour.
+- Ask Tala takes a plain sentence, such as "sit me somewhere calm for 50 minutes" or "it is too loud here", and does it: finds a seat, checks you in, starts the timer or the mask, watches a zone, or plans a visit. Anything other people would see waits for you to press a button.
 - Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first.
 - A zone says when it is getting louder or quieter, and how loud it usually is at this hour.
 - Plan a visit takes a day and a length, and names the zones and hours that are usually quietest. It uses that weekday when it has enough readings, and every day when it does not.
@@ -64,11 +65,13 @@ The start page can listen without any setup. Rooms need Supabase:
 
 Keep the secret key out of chats and commits. It can read and change everything in the project.
 
+Ask Tala is optional. Create a key at [console.groq.com](https://console.groq.com/keys), put it in `GROQ_API_KEY`, and restart. Without a key the bar does not appear and everything else works the same.
+
 ## Put it online
 
 Browsers only open a microphone on `https` or `localhost`, so a phone cannot listen on an address like `http://192.168.1.20:3000`. There are two ways to get an https address:
 
-- Import the project in Vercel, add the same three variables, and deploy. Redeploy after changing them.
+- Import the project in Vercel, add the same variables, and deploy. Redeploy after changing them.
 - For one afternoon, run `pnpm build && pnpm start` and point a tunnel at it, for example `cloudflared tunnel --url http://localhost:3000`. The address is new each time.
 
 The build downloads the title font from Google Fonts, so build with an internet connection. Visitors get the font from your own site.
@@ -100,6 +103,7 @@ Walls are straight, and pieces turn in quarter turns. Print the signs again afte
 - `lib/classifier.ts` looks at the last 15 seconds and takes the level that was reached for at least 3 of them. A clap, a cough, or a chair scrape is over too soon to count. A conversation gets there with its pauses. Steady sound such as ventilation is taken out of the voice level, so a room with a fan can still read Quiet.
 - `lib/readings.ts` compares each zone with its house rule. Talk in a group zone never warms the room screen. Talk in a quiet zone does after 20 seconds. `lib/rules.ts` swaps the house rules during silent hours and focus rounds, and puts them back afterwards.
 - `lib/history.ts` turns the saved minutes into quiet hours, the usual quietest zone, the timer's report, and the front desk's advice. An hour counts once it has 10 measured minutes, and advice needs 2 hours of readings from that zone. A trend compares the last 5 minutes with the 10 before, and speaks up at a difference of 4 dB.
+- `lib/ask.ts` describes the room to a language model on Groq and accepts only a fixed list of steps back. The model picks the steps. The app does them, and fills in every place, time and decibel itself, so a wrong guess cannot show up as a measurement. A question takes one request.
 - The limits were checked on seven recorded conversations and 56 recorded room noises, from the AMI corpus, Wikimedia Commons, and ESC-50.
 - Decibels stay approximate, because browsers do not expose calibrated levels.
 
@@ -110,13 +114,16 @@ Walls are straight, and pieces turn in quarter turns. Print the signs again afte
 - Tables are closed to the public key. All reads and writes go through route handlers that validate input.
 - History keeps at most one average per zone per minute. A room accepts one nudge every 20 seconds, enforced in Postgres.
 - Live readings and seats go between browsers over a public broadcast channel, so a person with the code could send false ones. Receivers validate every payload.
+- A question to Ask Tala goes from the server to Groq with the seat, the zone names, their rules and their loudness. Nothing else goes with it, and Tala does not store it. Anyone with the room code can ask, so they share your Groq limits.
 - The timer, the study log, the list of visited rooms, and the microphone setting stay in the browser.
 
 ## Free tier use
 
 Each phone sends one message every 2 seconds, and every other open client receives it. Six phones and one room screen produce about 75,000 Realtime messages an hour. In December 2026 the free plan included 2 million messages a month, which is about 26 hours for a room that size, and 100 messages a second, which is six phones and about 27 other open pages. Seats add a message to every open page when someone sits down or leaves. Check the [current limits](https://supabase.com/docs/guides/realtime/limits) before running a room all day.
 
-Free projects also pause after a week without use, and rooms stop working until you restore the project in the Supabase dashboard.
+Groq counts its limits per model, and Ask Tala tries a second model when the first runs out. In December 2026 its limits page listed 100 requests a day and 10 a minute for each of the two. Check the [current limits](https://console.groq.com/docs/rate-limits).
+
+Free Supabase projects also pause after a week without use, and rooms stop working until you restore the project in the Supabase dashboard.
 
 To trim history older than the 28 days the chart uses:
 

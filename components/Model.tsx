@@ -20,6 +20,8 @@ import { ringAges, type SignalOf } from "./SoundMap";
 
 const SPAN = ROOM_WIDTH + ROOM_HEIGHT;
 const WALL_HEIGHT = 2.5;
+const WINDOW_LOW = 0.75;
+const WINDOW_HIGH = 2.05;
 const WALL = 0.34;
 const SLAB = 0.45;
 const LAYER_FLOOR = 1.05;
@@ -31,6 +33,27 @@ const UNITS_ACROSS = SPAN + WALL * 4;
 const UNITS_DOWN = SPAN / 2 + HEADROOM + SLAB + 0.4;
 
 export const MODEL_RATIO = UNITS_ACROSS / UNITS_DOWN;
+
+const SKY = [
+  [8, "#f0d6bd"],
+  [10, "#d3e0e6"],
+  [15, "#dde6e6"],
+  [17, "#eec283"],
+  [18.5, "#b8687a"],
+  [20, "#4d2c4c"],
+  [22, "#231530"],
+] as const;
+const SUNLIGHT = "#f0c987";
+const SUNRISE = 7;
+const SUNSET = 19;
+
+function skyAt(hour: number) {
+  const next = SKY.findIndex(([at]) => at >= hour);
+  if (next <= 0) return SKY[next === 0 ? 0 : SKY.length - 1][1];
+  const [from, before] = SKY[next - 1];
+  const [to, after] = SKY[next];
+  return mix(before, after, (hour - from) / (to - from));
+}
 
 type View = { unit: number; left: number; top: number };
 type Point = readonly [x: number, y: number];
@@ -82,7 +105,28 @@ function pieceFaces(kind: Piece["kind"], palette: Palette): Faces {
   return { top: palette.raised, left: palette.shade, right: palette["shade-deep"], edge };
 }
 
-function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, palette: Palette) {
+function drawSunlight(context: CanvasRenderingContext2D, view: View, windows: readonly Rect[], hour: number) {
+  if (hour <= SUNRISE || hour >= SUNSET) return;
+  const day = (hour - SUNRISE) / (SUNSET - SUNRISE);
+  const slant = (day - 0.5) * 5;
+  const reach = 2 + Math.abs(day - 0.5) * 5;
+  const onFloor = (y: number, z: number) => project(view, z * reach, y + z * slant);
+  context.save();
+  context.beginPath();
+  for (const [u, v] of [[0, 0], [ROOM_HEIGHT, 0], [ROOM_HEIGHT, ROOM_WIDTH], [0, ROOM_WIDTH]])
+    context.lineTo(...project(view, u, v));
+  context.clip();
+  context.globalAlpha = Math.sin(day * Math.PI) * 0.35 + 0.1;
+  for (const { y, h } of windows)
+    polygon(
+      context,
+      [onFloor(y, WINDOW_LOW), onFloor(y + h, WINDOW_LOW), onFloor(y + h, WINDOW_HIGH), onFloor(y, WINDOW_HIGH)],
+      SUNLIGHT
+    );
+  context.restore();
+}
+
+function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, palette: Palette, hour?: number) {
   const depth = ROOM_HEIGHT;
   const length = ROOM_WIDTH;
   const edge = mix(palette.paper, palette.ink, 0.55);
@@ -109,6 +153,12 @@ function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, pal
       palette[`floor-${use}`]
     );
 
+  const windows = DEFAULT_ITEMS.filter(({ kind }) => kind === "window").map((opening) =>
+    turn(opening, ROOM_WIDTH)
+  );
+  const glass = hour === undefined ? palette["floor-silent"] : skyAt(hour);
+  if (hour !== undefined) drawSunlight(context, view, windows, hour);
+
   const face = (from: Point, to: Point, low: number, high: number, fill: string) =>
     polygon(
       context,
@@ -123,17 +173,16 @@ function drawRoom(context: CanvasRenderingContext2D, view: View, plan: Plan, pal
     );
   face([0, 0], [depth, 0], 0, WALL_HEIGHT, palette.shade);
   face([0, 0], [0, length], 0, WALL_HEIGHT, palette.raised);
-  for (const opening of DEFAULT_ITEMS.filter(({ kind }) => kind === "window")) {
-    const { y, h } = turn(opening, ROOM_WIDTH);
-    face([0, y], [0, y + h], 0.75, 2.05, palette.paper);
+  for (const { y, h } of windows) {
+    face([0, y], [0, y + h], WINDOW_LOW, WINDOW_HIGH, palette.paper);
     const mullions = Math.round(h / 1.1);
     for (let index = 0; index < mullions; index += 1)
       face(
         [0, y + (index * h) / mullions],
         [0, y + ((index + 1) * h) / mullions],
-        0.75,
-        2.05,
-        palette["floor-silent"]
+        WINDOW_LOW,
+        WINDOW_HIGH,
+        glass
       );
   }
   const cap = (points: readonly Point[]) =>
@@ -186,15 +235,17 @@ type Props = {
   levelOf: LevelOf;
   signalOf: SignalOf;
   flags: RefObject<HTMLElement | null>;
+  hour?: number;
 };
 
-export function Model({ plan, levelOf, signalOf, flags }: Props) {
+export function Model({ plan, levelOf, signalOf, flags, hour }: Props) {
   const tools = useRef<{
     map: ContourMap;
     terrain: Terrain;
     room: HTMLCanvasElement;
     palette: Palette | null;
     plan: Plan | null;
+    hour: number | undefined;
   } | null>(null);
   const flagged = useRef<HTMLElement[]>([]);
 
@@ -209,6 +260,7 @@ export function Model({ plan, levelOf, signalOf, flags }: Props) {
       room: document.createElement("canvas"),
       palette: null,
       plan: null,
+      hour: undefined,
     };
     const kept = tools.current;
     const { map, terrain, room } = kept;
@@ -216,15 +268,16 @@ export function Model({ plan, levelOf, signalOf, flags }: Props) {
     const view = viewFor(width);
     const { unit } = view;
 
-    if (resized || kept.palette !== palette || kept.plan !== plan) {
+    if (resized || kept.palette !== palette || kept.plan !== plan || kept.hour !== hour) {
       room.width = Math.round(width * ratio);
       room.height = Math.round(height * ratio);
       const roomContext = room.getContext("2d");
       if (!roomContext) return;
       roomContext.setTransform(ratio, 0, 0, ratio, 0, 0);
-      drawRoom(roomContext, view, plan, palette);
+      drawRoom(roomContext, view, plan, palette, hour);
       kept.palette = palette;
       kept.plan = plan;
+      kept.hour = hour;
     }
 
     terrain.ease(

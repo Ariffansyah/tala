@@ -435,6 +435,24 @@
   transition-duration: 0.01ms !important;
 }
 
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+
+/* The tuning fork in the logo rings while Tala thinks. */
+@keyframes ring {
+  from {
+    transform: skewX(-5deg);
+  }
+
+  to {
+    transform: skewX(5deg);
+  }
+}
+
 @media (forced-colors: active) {
   .zone-button[aria-pressed="true"],
   .zone-row[aria-pressed="true"],
@@ -493,6 +511,11 @@
 
     .sheet-form {
       grid-area: 1 / 2 / span 2;
+    }
+
+    .sheet-listen {
+      grid-area: 2 / 1;
+      max-width: 22rem;
     }
 
     .sheet-model {
@@ -623,6 +646,32 @@
     scroll-margin: 1rem;
   }
 
+  .ask {
+    z-index: 15;
+    border: 1px solid var(--accent);
+    box-shadow: 0 1rem 2.5rem -0.75rem rgb(23 13 20 / 0.5);
+  }
+
+  .ask-panel {
+    max-height: min(52dvh, 28rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-bottom: 1px solid var(--line);
+    padding: 1rem;
+  }
+
+  .ask-step {
+    animation: step-in 320ms var(--ease-settle) backwards;
+  }
+
+  .ask-mark {
+    transform-origin: 50% 100%;
+  }
+
+  :root:not([data-motion="still"]) .ask[aria-busy="true"] .ask-mark {
+    animation: ring 70ms ease-in-out infinite alternate;
+  }
+
   @media (width < 40rem) {
     .finder {
       width: 100%;
@@ -658,6 +707,20 @@
 
     .room-page.has-notice {
       padding-bottom: calc(var(--tabs) + 4.5rem);
+    }
+
+    .room-page.can-ask {
+      --tabs: calc(7.25rem + env(safe-area-inset-bottom));
+    }
+
+    .ask {
+      position: fixed;
+      z-index: 11;
+      right: 0;
+      bottom: calc(3.5rem + env(safe-area-inset-bottom));
+      left: 0;
+      border-width: 1px 0 0;
+      box-shadow: none;
     }
 
     .room-tabs {
@@ -720,12 +783,32 @@
       padding-bottom: 5rem;
     }
 
+    .can-ask {
+      --dock: 4.75rem;
+    }
+
+    .ask {
+      position: sticky;
+      bottom: 1rem;
+      width: min(38rem, 100% - 4rem);
+      margin: 0 auto 1.5rem;
+      border-radius: var(--radius-lg);
+    }
+
     .plan-fit {
       max-width: max(34rem, (100dvh - 20rem) * var(--long) / var(--short));
     }
   }
 
   @media (width >= 40rem) and (height < 30rem) {
+    .can-ask {
+      --dock: 0px;
+    }
+
+    .ask {
+      position: static;
+    }
+
     .plan-fit {
       display: grid;
       max-width: none;

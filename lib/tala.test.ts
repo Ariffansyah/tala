@@ -10,8 +10,19 @@ import {
   type RoomState,
   type Snapshot,
 } from "./classifier.ts";
+import {
+  answerSchema,
+  BEST,
+  briefing,
+  MAX_QUESTION,
+  parseAnswer,
+  parseQuestion,
+  SEAT,
+  type Step,
+} from "./ask.ts";
 import { ContourMap } from "./contours.ts";
 import { countdown, MINUTE_MS } from "./clock.ts";
+import { CLOSES, exampleReadings, OPENS } from "./exampleDay.ts";
 import { furnish, itemPieces, places } from "./furniture.ts";
 import {
   fitItems,
@@ -38,6 +49,7 @@ import {
   stoppedPhones,
   trendOf,
   usualSpot,
+  visitsOn,
   weekCsv,
   type Cell,
 } from "./history.ts";
@@ -805,4 +817,126 @@ test("a new piece lands in free space", () => {
 test("mixing reads the short colours the CSS build writes", () => {
   assert.equal(mix("#fff", "#000000", 0.5), "#808080");
   assert.equal(mix("#1a2b3c", "#fff", 0), "#1a2b3c");
+});
+
+const step = (change: Partial<Step>) => ({
+  action: "show",
+  zone: "",
+  seating: "",
+  sound: "",
+  minutes: 0,
+  days: 0,
+  ...change,
+});
+
+const answerWith = (...steps: unknown[]) =>
+  parseAnswer(JSON.stringify({ say: "Done.", steps }), DEFAULT_PLAN);
+
+test("the helper can only do things that exist in this room", () => {
+  const good = [
+    step({ action: "find_quiet", seating: "pods" }),
+    step({ action: "sit", zone: BEST }),
+    step({ action: "timer", zone: SEAT, minutes: 50 }),
+    step({ action: "mask_on", sound: "pink" }),
+    step({ action: "plan", minutes: 120, days: 6 }),
+  ];
+  assert.deepEqual(answerWith(...good)?.steps, good);
+  assert.deepEqual(answerWith(...good, ...good)?.steps, good);
+
+  const bad = [
+    step({ action: "delete_room" as Step["action"] }),
+    step({ action: "toString" as Step["action"] }),
+    step({ zone: "rooftop" }),
+    step({ seating: "computers" }),
+    step({ sound: "loud" as Step["sound"] }),
+    step({ action: "timer", minutes: 0 }),
+    step({ action: "timer", minutes: 900 }),
+    step({ action: "timer", minutes: 25.5 }),
+    step({ action: "plan", days: 7 }),
+    { action: "sit" },
+    null,
+  ];
+  assert.deepEqual(answerWith(...bad, good[0])?.steps, [good[0]]);
+});
+
+test("an answer that cannot be read is refused", () => {
+  for (const text of [undefined, "", "{", "[]", '{"say":"Hi"}', '{"say":" ","steps":[]}'])
+    assert.equal(parseAnswer(text, DEFAULT_PLAN), null, String(text));
+});
+
+test("a strict schema names every field and every zone once", () => {
+  const { items } = answerSchema(DEFAULT_PLAN).properties.steps as {
+    items: { properties: Record<string, { enum?: string[] }>; required: string[] };
+  };
+  assert.deepEqual(items.required, Object.keys(items.properties));
+  for (const { enum: values = [] } of Object.values(items.properties))
+    assert.equal(new Set(values).size, values.length);
+  assert.ok(items.properties.zone.enum?.includes("quiet-pod"));
+});
+
+test("a question is checked before it reaches the model", () => {
+  const reading = { zoneId: "stacks", dbLevel: 38, speechEnergy: 0.1, state: "Quiet", timestamp: 0 };
+  const ask = { question: " Where? ", readings: [reading], seat: "lounge", timeZone: "Asia/Jakarta" };
+  const parsed = parseQuestion(ask, DEFAULT_PLAN);
+  assert.equal(parsed?.question, "Where?");
+  assert.equal(parsed?.seat, "lounge");
+  assert.deepEqual(Object.keys(parsed?.readings ?? {}), ["stacks"]);
+  assert.equal(parseQuestion({ ...ask, seat: "roof" }, DEFAULT_PLAN)?.seat, null);
+  assert.deepEqual(
+    parseQuestion({ ...ask, readings: [{ ...reading, zoneId: "roof" }] }, DEFAULT_PLAN)?.readings,
+    {}
+  );
+  for (const change of [
+    { question: "" },
+    { question: "a".repeat(MAX_QUESTION + 1) },
+    { readings: "all" },
+    { readings: Array(50).fill(reading) },
+    { timeZone: "Mars" },
+  ])
+    assert.equal(parseQuestion({ ...ask, ...change }, DEFAULT_PLAN), null);
+});
+
+test("the briefing counts days from the student's own weekday", () => {
+  const asked = parseQuestion(
+    { question: "Where?", readings: [], seat: null, timeZone: "Asia/Jakarta" },
+    DEFAULT_PLAN
+  );
+  assert.ok(asked);
+  // Thursday evening in UTC is already Friday in Jakarta.
+  const text = briefing(DEFAULT_PLAN, asked, Date.UTC(2026, 11, 24, 20, 5));
+  assert.match(text, /It is Friday, 03:05\./);
+  assert.match(text, /0 Friday, 1 Saturday, 2 Sunday, 3 Monday/);
+  assert.match(text, /"quiet-pod": Quiet Pod\. .*No phone is listening here\./);
+});
+
+test("a visit uses its own weekday, then every day when that one is thin", () => {
+  const thursday = new Date(2026, 11, 24, 12).getTime();
+  const cell = (day: number, hour: number): Cell => ({
+    zoneId: "stacks",
+    day,
+    hour,
+    avgDb: 35,
+    speechEnergy: 0.1,
+    minutes: 30,
+    talk: 0,
+    loud: 0,
+  });
+  const week = [cell(5, 9), cell(4, 10), cell(4, 15)];
+  const from = (ahead: number) => {
+    const { day, visits, fromThatDay } = visitsOn(DEFAULT_PLAN, week, ahead, 1, thursday);
+    return [day, visits[0]?.from, fromThatDay];
+  };
+  assert.deepEqual(from(0), [4, 15, true]);
+  assert.deepEqual(from(1), [5, 9, true]);
+  assert.deepEqual(from(4), [1, 9, false]);
+});
+
+test("the example day covers every zone and moves the best spot", () => {
+  const spots = new Set<string>();
+  for (let hour = OPENS; hour <= CLOSES; hour += 0.25) {
+    const readings = exampleReadings(hour);
+    for (const { id } of DEFAULT_PLAN.zones) assert.ok(parseReading(readings[id], DEFAULT_PLAN), id);
+    spots.add(bestSpot(DEFAULT_PLAN, readings, "focus")?.id ?? "none");
+  }
+  assert.ok(spots.size >= 3 && !spots.has("none"));
 });

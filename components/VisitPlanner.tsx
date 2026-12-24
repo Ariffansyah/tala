@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { hourLabel } from "@/lib/clock";
-import { bestVisits, dayName, ENOUGH_MINUTES, type History } from "@/lib/history";
+import { dayName, ENOUGH_MINUTES, visitsOn, type History } from "@/lib/history";
 import type { Plan } from "@/lib/plan";
 import { Choice } from "./Choice";
 import { Segments } from "./Segments";
@@ -17,17 +17,11 @@ const LENGTHS = [
 type Props = { plan: Plan; history: History; now: number };
 
 export function VisitPlanner({ plan, history, now }: Props) {
-  const date = new Date(now);
-  const today = date.getDay() || 7;
+  const today = new Date(now).getDay() || 7;
   const [ahead, setAhead] = useState("0");
   const [hours, setHours] = useState<1 | 2 | 3>(2);
   const dayAhead = (days: number) => ((today - 1 + days) % 7) + 1;
-  const day = dayAhead(Number(ahead));
-  const earliest = ahead === "0" ? date.getHours() + 1 : 0;
-
-  const thatDay = history.week.filter((cell) => cell.day === day);
-  const fromDay = bestVisits(plan, thatDay, hours, earliest);
-  const visits = fromDay.length > 0 ? fromDay : bestVisits(plan, history.week, hours, earliest);
+  const { day, visits, fromThatDay } = visitsOn(plan, history.week, Number(ahead), hours, now);
   const [first, ...others] = visits;
 
   return (
@@ -83,7 +77,7 @@ export function VisitPlanner({ plan, history, now }: Props) {
               </ul>
             )}
             <p className="mt-3 max-w-prose text-sm text-muted">
-              {fromDay.length > 0
+              {fromThatDay
                 ? `From readings taken on ${dayName(day)}s in the last 28 days.`
                 : `There are too few readings from ${dayName(day)}s, so this uses every day of the last 28.`}
             </p>

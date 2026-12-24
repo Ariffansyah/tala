@@ -19,6 +19,11 @@ export default async function RoomPage({ params, searchParams }: Props) {
   const plan = await requirePlan(code);
   if (!plan) return <RoomsOffline />;
   return (
-    <RoomWorkspace code={code} plan={plan} zone={typeof zone === "string" ? zone : undefined} />
+    <RoomWorkspace
+      code={code}
+      plan={plan}
+      zone={typeof zone === "string" ? zone : undefined}
+      helper={Boolean(process.env.GROQ_API_KEY)}
+    />
   );
 }

@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { earlierReadings } from "@/lib/history";
+import { BEST, SEAT, type Step } from "@/lib/ask";
+import { hourLabel, minutesText } from "@/lib/clock";
+import { dayName, earlierReadings, visitsOn } from "@/lib/history";
 import type { Connection } from "@/lib/link";
+import { MASK_SOUND } from "@/lib/mask";
 import { claimFromAddress, useOwner } from "@/lib/owner";
-import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating } from "@/lib/plan";
+import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating, type Zone } from "@/lib/plan";
 import { bestSpot, liveCount, loudestLevel, RANK, rankZones, type Intent } from "@/lib/readings";
 import { periodText, rulesNow } from "@/lib/rules";
 import { heardLevel } from "@/lib/terrain";
 import { useHistory } from "@/lib/useHistory";
+import { useMask } from "@/lib/useMask";
 import { useNow } from "@/lib/useNow";
 import { usePhoneOrigin } from "@/lib/useOrigin";
 import { CALM_MINUTES, useQuietAlert } from "@/lib/useQuietAlert";
@@ -19,9 +23,10 @@ import { useSession } from "@/lib/useSession";
 import { useStudyLog } from "@/lib/useStudyLog";
 import { rememberRoom } from "@/lib/visited";
 import { Answer } from "./Answer";
+import { Ask, type Done } from "./Ask";
 import { Choice } from "./Choice";
 import { FloorKey } from "./FloorKey";
-import { FloorPlan } from "./FloorPlan";
+import { FloorPlan, minutesSince } from "./FloorPlan";
 import { FocusMask } from "./FocusMask";
 import { isUpright, planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
@@ -65,9 +70,12 @@ const TABS = [
 
 type Tab = (typeof TABS)[number][0];
 
-type Props = { code: string; plan: Plan; zone?: string };
+const withSeating = (plan: Plan, kind: Seating | null): Plan =>
+  kind ? { ...plan, zones: plan.zones.filter((zone) => zone.seating === kind) } : plan;
 
-export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Props) {
+type Props = { code: string; plan: Plan; zone?: string; helper: boolean };
+
+export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper }: Props) {
   const link = useRoom(code, serverPlan);
   const sensor = useSensor(code, link.send);
   const { history, failed, retry } = useHistory(code, sensor.saved);
@@ -96,12 +104,15 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
   const alert = useQuietAlert(plan, readings);
   const kinds = [...new Set(plan.zones.map((zone) => zone.seating))];
   const seating = wanted && kinds.includes(wanted) ? wanted : null;
-  const suited = seating
-    ? { ...plan, zones: plan.zones.filter((zone) => zone.seating === seating) }
-    : plan;
-  const best =
-    bestSpot(suited, readings, intent, heldBest, earlier) ??
-    (seating && intent === "focus" ? suited.zones[0] : undefined);
+  const suited = withSeating(plan, seating);
+  const bestFor = (need: Intent, kind: Seating | null, held?: string) => {
+    const fitting = withSeating(plan, kind);
+    return (
+      bestSpot(fitting, readings, need, held, earlier) ??
+      (kind && need === "focus" ? fitting.zones[0] : undefined)
+    );
+  };
+  const best = bestFor(intent, seating, heldBest);
   if (best?.id !== heldBest) setHeldBest(best?.id);
 
   useEffect(() => {
@@ -149,6 +160,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
   const unheard = room.settled && liveCount(plan, known) === 0;
   const masked = findZone(plan, seat) ?? sensorZone;
   const speech = masked ? (readings[masked.id]?.speechEnergy ?? 0) : loudestLevel(readings);
+  const mask = useMask(speech);
   const levels = plan.zones.flatMap((zone) => readings[zone.id]?.dbLevel ?? []);
   const averageDb = levels.length
     ? levels.reduce((sum, db) => sum + db, 0) / levels.length
@@ -165,6 +177,123 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
       ? best
       : undefined;
 
+  const show = (zoneId: string) => {
+    open("find");
+    setPicked(zoneId);
+  };
+
+  const pointAt = (zone: Zone): Done => {
+    const reading = known[zone.id];
+    const age = readings[zone.id]
+      ? "right now"
+      : reading && `${minutesText(minutesSince(reading.timestamp, Date.now()))} ago`;
+    return {
+      text: zone.name,
+      note: reading
+        ? `${reading.state} ${age}, ${Math.round(reading.dbLevel)} dB`
+        : "Nobody is listening there, so check before you sit",
+      state: reading?.state,
+      press: { label: "Open", run: () => show(zone.id) },
+    };
+  };
+
+  const carryOut = (steps: readonly Step[]): Done[] => {
+    let found = best;
+    let sitting = findZone(plan, seat);
+
+    const act = (step: Step): Done[] => {
+      const { action, minutes, days, sound } = step;
+      const kind = step.seating || null;
+      if (action === "find_quiet" || action === "find_talk") {
+        const need = action === "find_talk" ? "talk" : "focus";
+        found = bestFor(need, kind);
+        setIntent(need);
+        setWanted(kind);
+        open("find");
+        setPicked(null);
+        return [found ? pointAt(found) : { text: "No zone in this room fits that." }];
+      }
+      if (action === "mask_off") {
+        mask.stop();
+        return [{ text: "Focus mask off" }];
+      }
+      if (action === "mask_on") {
+        const chosenSound = sound || mask.sound;
+        const start = () => {
+          mask.start(chosenSound);
+          return Promise.resolve("Focus mask on");
+        };
+        const note = MASK_SOUND[chosenSound];
+        // Browsers only let sound start soon after a tap.
+        if (navigator.userActivation?.isActive === false)
+          return [{ text: "Focus mask", note, press: { label: "Turn on", run: start } }];
+        void start();
+        return [{ text: "Focus mask on", note }];
+      }
+      if (action === "plan") {
+        const hours = Math.min(3, Math.max(1, Math.round(minutes / 60) || 2));
+        const { day, visits } = visitsOn(
+          withSeating(link.plan, kind),
+          history?.week ?? [],
+          days,
+          hours,
+          Date.now()
+        );
+        const name = days === 0 ? "Later today" : days === 1 ? "Tomorrow" : dayName(day);
+        if (visits.length === 0)
+          return [{ text: `${name}: too few readings to name a calm stretch that long.` }];
+        return visits.slice(0, 2).map(({ zone, from, to, avgDb, state }) => ({
+          text: `${name}, ${hourLabel(from)} to ${hourLabel(to)}`,
+          note: `${zone.name}, usually ${state.toLowerCase()}, near ${Math.round(avgDb)} dB`,
+          state,
+        }));
+      }
+
+      const named =
+        step.zone === SEAT ? sitting : step.zone === BEST ? found : findZone(plan, step.zone);
+      const zone = named ?? sitting ?? found;
+      if (!zone) return [{ text: "Pick a zone on the map first, so Tala knows which one you mean." }];
+      if (action === "sit") {
+        sitting = zone;
+        sitAt(zone.id);
+        return [{ text: `You are checked in at ${zone.name}` }];
+      }
+      if (action === "timer") {
+        timer.begin(zone.id, minutes);
+        return [{ text: `Timer running for ${minutesText(minutes)}`, note: zone.name }];
+      }
+      if (action === "show") return [pointAt(zone)];
+      if (!readings[zone.id])
+        return [{ text: `No phone is listening at ${zone.name}, so Tala cannot do that there.` }];
+      if (action === "watch") {
+        alert.watch(zone.id);
+        return [
+          {
+            text: `Watching ${zone.name}`,
+            note: `Tala speaks up after ${minutesText(CALM_MINUTES)} of quiet. Keep this page open.`,
+          },
+        ];
+      }
+      return [
+        {
+          text: `Ask ${zone.name} for quiet`,
+          note: "A soft pulse on the phone there. Nobody sees who asked.",
+          press: { label: "Ask them", run: () => askForQuiet(room, zone.id) },
+        },
+      ];
+    };
+    return steps.flatMap(act);
+  };
+
+  const noisy = Boolean(seatReading && seatReading.state !== "Quiet" && seatZone.use !== "group");
+  const ideas = [
+    noisy ? "It’s too loud here" : "Sit me at the best spot for 50 minutes",
+    kinds.includes("computers")
+      ? "Two hours at a computer tomorrow"
+      : "When is it quiet tomorrow for two hours?",
+    "Somewhere I can take a call",
+  ];
+
   const notesFor = (zoneId: string) =>
     [
       zoneId === seat && "Your seat",
@@ -173,7 +302,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
     ].filter((note) => note !== false);
 
   return (
-    <div className={`room-page flex min-h-dvh flex-col ${hasNotice ? "has-notice" : ""}`}>
+    <div className={`room-page flex min-h-dvh flex-col ${hasNotice ? "has-notice" : ""} ${helper ? "can-ask" : ""}`}>
       <SiteHeader>
         <p className="min-w-0 py-2 text-sm wrap-anywhere">{code}</p>
         <p className="hidden text-sm text-muted md:block" role="status">
@@ -352,6 +481,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
               />
             )}
             <FocusMask
+              mask={mask}
               speech={speech}
               follows={masked?.name ?? "the room"}
               listening={sensorId !== null}
@@ -378,6 +508,16 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
           </div>
         </div>
       </main>
+      {helper && (
+        <Ask
+          code={code}
+          known={known}
+          seat={seat}
+          noisy={noisy}
+          ideas={ideas}
+          onSteps={carryOut}
+        />
+      )}
       <SiteFooter />
 
       <nav aria-label="Parts of this room" className="room-tabs brand">
@@ -396,7 +536,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
         ))}
       </nav>
 
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 grid max-sm:bottom-[calc(var(--tabs)+0.75rem)] max-sm:z-10 justify-items-start gap-2 text-sm font-medium *:pointer-events-auto *:flex *:items-center *:gap-3 *:rounded-lg *:border *:border-edge *:bg-paper *:p-1.5 *:pl-4 sm:inset-x-8">
+      <div className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+var(--dock,0px))] z-30 grid max-sm:bottom-[calc(var(--tabs)+0.75rem)] max-sm:z-10 justify-items-start gap-2 text-sm font-medium *:pointer-events-auto *:flex *:items-center *:gap-3 *:rounded-lg *:border *:border-edge *:bg-paper *:p-1.5 *:pl-4 sm:inset-x-8">
         {alert.calmZone && (
           <div role="alert">
             {alert.calmZone.name} has been quiet for {CALM_MINUTES} minutes
@@ -404,8 +544,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
               type="button"
               className="btn"
               onClick={() => {
-                open("find");
-                setPicked(alert.calmZone?.id ?? null);
+                if (alert.calmZone) show(alert.calmZone.id);
                 alert.dismiss();
               }}
             >
@@ -444,8 +583,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
           onAsk={() => askForQuiet(room, seatZone.id)}
           onShow={(zoneId) => {
             setStudying(false);
-            open("find");
-            setPicked(zoneId);
+            show(zoneId);
           }}
           onClose={() => setStudying(false)}
         />
