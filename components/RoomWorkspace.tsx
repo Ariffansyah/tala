@@ -67,7 +67,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone }: Prop
   if (best?.id !== heldBest) setHeldBest(best?.id);
 
   useEffect(() => {
-    claimFromAddress(code);
+    void claimFromAddress(code);
     rememberRoom(code);
   }, [code]);
 

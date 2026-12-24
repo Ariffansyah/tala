@@ -13,9 +13,24 @@ const HASH = "#owner=";
 export const ownerLink = (code: string) =>
   `${location.origin}/room/${code}/desk${HASH}${ownerKey(code) ?? ""}`;
 
-export function claimFromAddress(code: string) {
+async function opensRoom(code: string, key: string) {
+  try {
+    const response = await fetch(`/api/rooms/${code}/owner`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}` },
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function claimFromAddress(code: string) {
   if (!location.hash.startsWith(HASH)) return;
   const key = location.hash.slice(HASH.length);
-  if (/^[\w-]{32}$/.test(key)) saveOwnerKey(code, key);
   history.replaceState(null, "", location.pathname);
+  if (!/^[\w-]{32}$/.test(key)) return;
+  const kept = ownerKey(code);
+  // The stored key may be the only copy, so a made-up link must not replace it.
+  if (kept === null || (kept !== key && (await opensRoom(code, key)))) saveOwnerKey(code, key);
 }

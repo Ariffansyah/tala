@@ -396,7 +396,9 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   );
   const levelOf = useCallback((id: string) => heardLevel(readings[id]?.speechEnergy), [readings]);
 
-  useEffect(() => claimFromAddress(code), [code]);
+  useEffect(() => {
+    void claimFromAddress(code);
+  }, [code]);
 
   const save: Save = async (patch) => setProblem(await savePlan({ ...plan, ...patch }));
 
