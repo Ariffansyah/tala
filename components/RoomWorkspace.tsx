@@ -629,6 +629,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
                 zone={seatZone}
                 reading={seatReading}
                 study={study}
+                sensor={sensor}
                 group={groupOf(seatZone.id)}
                 history={history}
                 space={space}
