@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { TRIM_LIMIT, type Acoustics } from "@/lib/useAcoustics";
 
-type Props = { mic: Pick<Acoustics, "engine" | "silent" | "trim" | "setTrim" | "setQuiet"> };
+type Props = { mic: Pick<Acoustics, "engine" | "snapshot" | "silent" | "trim" | "setTrim" | "setQuiet"> };
 
 export function MicSetup({ mic }: Props) {
   const [firstTime] = useState(mic.trim === null);
@@ -21,7 +21,7 @@ export function MicSetup({ mic }: Props) {
         <button
           type="button"
           className="btn"
-          disabled={mic.silent}
+          disabled={!mic.snapshot || mic.silent}
           onClick={() => {
             mic.setQuiet();
             setSaved(true);

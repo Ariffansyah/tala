@@ -130,7 +130,12 @@ function Card({ code, plan, zone, origin }: CardProps) {
   return (
     <section aria-label={`Sign for ${zone.name}`} className="flex flex-1 flex-col p-[6cqw]">
       <div className={`-mx-[6cqw] -mt-[6cqw] px-[6cqw] pt-[5cqw] pb-[3.5cqw] ${BAND[zone.use]}`}>
-        <h2 className="title text-[10cqw] leading-[0.92] wrap-anywhere">{zone.name}</h2>
+        {/* Two cards with long names in the large size do not fit on one page. */}
+        <h2
+          className={`title leading-[0.92] wrap-anywhere ${zone.name.length > 16 ? "text-[6.5cqw]" : "text-[10cqw]"}`}
+        >
+          {zone.name}
+        </h2>
         <p className="mt-[1.5cqw] text-[3.4cqw] leading-tight">{RULE[zone.use]}</p>
       </div>
       <div className="mt-auto flex items-end justify-between gap-[6cqw] pt-[3cqw]">

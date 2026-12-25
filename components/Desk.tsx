@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { clockTime, countdown, hourLabel, MINUTE_MS } from "@/lib/clock";
 import {
   advice,
@@ -10,9 +10,10 @@ import {
   weekCsv,
   type History,
 } from "@/lib/history";
-import { claimFromAddress, copyOwnerLink, useOwner } from "@/lib/owner";
+import { copyOwnerLink, useOwner, useOwnerLink } from "@/lib/owner";
 import { findZone, MAX_NOTICE, sizeOf, USE_LABEL, type Plan, type Zone, type ZoneUse } from "@/lib/plan";
 import { spacesNow } from "@/lib/people";
+import { PHONE_HASH, usePass } from "@/lib/phone";
 import type { ZoneReadings } from "@/lib/readings";
 import { roundAt } from "@/lib/rules";
 import { useHistory } from "@/lib/useHistory";
@@ -25,7 +26,7 @@ import { FloorPlan } from "./FloorPlan";
 import { Fold } from "./Fold";
 import { Lead } from "./Lead";
 import { OwnerCard } from "./OwnerCard";
-import { PlanEditor } from "./PlanEditor";
+import { DISCARD, PlanEditor } from "./PlanEditor";
 import { planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { Segments } from "./Segments";
@@ -217,6 +218,7 @@ type PhonesProps = {
 
 function Phones({ code, plan, readings, history, open, onOpen }: PhonesProps) {
   const origin = usePhoneOrigin();
+  const pass = usePass(code);
   const status = (zone: Zone) => {
     const live = readings[zone.id];
     if (live) return `Listening now. ${live.state}, ${Math.round(live.dbLevel)} dB.`;
@@ -264,7 +266,7 @@ function Phones({ code, plan, readings, history, open, onOpen }: PhonesProps) {
             </div>
             {origin && open === zone.id && (
               <QrCode
-                text={`${origin}/room/${code}?zone=${zone.id}`}
+                text={`${origin}/room/${code}?zone=${zone.id}${pass ? PHONE_HASH + pass : ""}`}
                 label={`QR code for ${zone.name}`}
                 className="mt-3 size-48"
               />
@@ -383,6 +385,9 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const unsaved = useRef(false);
+  const linkProblem = useOwnerLink(code);
   const { plan, readings, people, savePlan } = room;
   const minute = Math.floor(now / MINUTE_MS) * MINUTE_MS;
   const earlier = useMemo(
@@ -393,11 +398,14 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   const stopped =
     owner && room.settled ? stoppedPhones(plan, readings, history?.recent ?? [], minute) : [];
 
-  useEffect(() => {
-    void claimFromAddress(code);
-  }, [code]);
-
-  const save: Save = async (patch) => setProblem(await savePlan({ ...plan, ...patch }));
+  const save: Save = async (patch) => {
+    setSaving(true);
+    setProblem(await savePlan({ ...plan, ...patch }));
+    setSaving(false);
+  };
+  const closeEditor = () => {
+    if (!unsaved.current || confirm(DISCARD)) setEditing(false);
+  };
 
   return (
     <Page
@@ -408,7 +416,7 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
             to="Front desk"
             onClick={(event) => {
               event.preventDefault();
-              setEditing(false);
+              closeEditor();
             }}
           />
         ) : (
@@ -420,9 +428,14 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
     >
       <div className="mb-5 grid gap-2 empty:hidden">
         {!editing && <OwnerCard code={code} />}
-        {problem && (
+        {(problem ?? linkProblem) && (
           <p role="alert" className="note mood-loud">
-            {problem}
+            {problem ?? linkProblem}
+          </p>
+        )}
+        {room.connection === "offline" && (
+          <p role="alert" className="note mood-murmur">
+            The live connection dropped. Reconnecting, so phones that are listening may not show here.
           </p>
         )}
         {stopped.length > 0 && (
@@ -452,7 +465,7 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
           </Link>
         </>
       ) : editing ? (
-        <PlanEditor plan={plan} onSave={savePlan} onClose={() => setEditing(false)} />
+        <PlanEditor plan={plan} unsavedRef={unsaved} onSave={savePlan} onClose={closeEditor} />
       ) : (
         <div className="room-grid" style={planShape(sizeOf(plan))}>
           <div className="room-main">
@@ -463,6 +476,7 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
                   <button
                     type="button"
                     className="btn btn-primary"
+                    disabled={saving}
                     onClick={() => setEditing(true)}
                   >
                     Edit the plan
@@ -495,11 +509,13 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
                 open={open}
                 onOpen={setOpen}
               />
-              <Fit plan={plan} history={history} save={save} />
+              <fieldset disabled={saving}>
+                <Fit plan={plan} history={history} save={save} />
+              </fieldset>
             </div>
           </div>
           <div>
-            <div className="folds">
+            <fieldset className="folds" disabled={saving}>
               <RoundsControl plan={plan} now={now} save={save} />
               <SilentHoursControl
                 key={JSON.stringify(plan.silentHours)}
@@ -508,7 +524,7 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
               />
               <NoticeControl key={plan.notice} plan={plan} save={save} />
               <Keep code={code} plan={plan} history={history} />
-            </div>
+            </fieldset>
           </div>
         </div>
       )}

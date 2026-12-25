@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { buzz } from "@/lib/alert";
 import type { RoomState } from "@/lib/classifier";
 import { RULE, USE_LABEL, type Zone } from "@/lib/plan";
 import { excess, WARM_AFTER_MS } from "@/lib/readings";
@@ -25,8 +26,6 @@ function message(zone: Zone, { snapshot, silent }: Sensor) {
   const allowed = state !== "Quiet" && excess(zone.use, state) === 0;
   return allowed ? `${RULE[zone.use]}.` : SAYS[state];
 }
-
-const buzz = () => navigator.vibrate?.([120, 90, 120]);
 
 type Props = {
   zone: Zone;
@@ -75,6 +74,11 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
           <p className="text-lg text-muted sm:text-xl">
             <span className="block font-bold text-ink">{zone.name}</span>
             {period ? periodText(period) : USE_LABEL[zone.use]}
+            {sensor.problem && (
+              <span role="alert" className="mt-1 block font-bold text-ink">
+                {sensor.problem}
+              </span>
+            )}
             {battery !== null && (
               <span role="alert" className="mt-1 block font-bold text-ink">
                 Battery at {battery}%. Plug this phone in to keep the map live.

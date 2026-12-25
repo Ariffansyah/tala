@@ -12,7 +12,7 @@ const loudness = (room: RoomSummary | undefined) =>
 
 export function YourRooms() {
   const codes = useVisitedRooms();
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const asked = codes.join(",");
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function YourRooms() {
   }, [asked]);
 
   if (codes.length === 0) return null;
-  const known = new Map(rooms.map((room) => [room.code, room]));
+  const known = new Map((rooms ?? []).map((room) => [room.code, room]));
   const ordered = codes.toSorted((a, b) => {
     const [first, second] = [loudness(known.get(a)), loudness(known.get(b))];
     return first === second ? 0 : first - second;
@@ -66,7 +66,7 @@ export function YourRooms() {
                     <span className="sr-only">decibels, {spot.state}, its quietest spot</span>
                   </span>
                 ) : (
-                  <span className="text-sm text-muted">No recent readings</span>
+                  rooms && <span className="text-sm text-muted">No recent readings</span>
                 )}
               </Link>
               <button

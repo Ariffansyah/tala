@@ -3,28 +3,13 @@ import { MINUTE_MS } from "@/lib/clock";
 import { earlierReadings } from "@/lib/history";
 import { DEFAULT_PLAN, MAX_ZONES, parsePlan } from "@/lib/plan";
 import { bestSpot, isRoomCode, type RoomSummary } from "@/lib/readings";
-import { fail, hashKey, offline } from "@/lib/rooms";
+import { readJson } from "@/lib/request";
+import { fail, hashKey, offline, sharedLimiter } from "@/lib/rooms";
 import { admin } from "@/lib/supabaseAdmin";
 
-const LIMIT = 10;
-const WINDOW_MS = 10 * 60_000;
-const MAX_CALLERS = 5000;
+const overLimit = sharedLimiter("rooms", 10);
 const MAX_CODES = 6;
 const NOW_MINUTES = 10;
-const callers = new Map<string, { count: number; resetAt: number }>();
-
-function overLimit(caller: string) {
-  const now = Date.now();
-  if (callers.size > MAX_CALLERS)
-    for (const [key, entry] of callers) if (entry.resetAt <= now) callers.delete(key);
-  const entry = callers.get(caller);
-  if (!entry || entry.resetAt <= now) {
-    callers.set(caller, { count: 1, resetAt: now + WINDOW_MS });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > LIMIT;
-}
 
 type SummaryRow = {
   code: string;
@@ -80,11 +65,10 @@ const generatedCode = () => `room-${randomInt(100_000, 1_000_000)}`;
 
 export async function POST(request: Request) {
   if (!admin) return offline();
-  const caller =
-    request.headers.get("x-vercel-forwarded-for") ?? request.headers.get("x-real-ip") ?? "local";
-  if (overLimit(caller)) return fail(429, "Too many new rooms from this network. Try again later.");
+  if (await overLimit(request))
+    return fail(429, "Too many new rooms from this network. Try again later.");
 
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJson(request);
   const requested =
     typeof body === "object" && body !== null && "code" in body ? body.code : undefined;
   const code = requested ?? generatedCode();

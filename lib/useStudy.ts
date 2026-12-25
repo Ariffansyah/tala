@@ -16,34 +16,36 @@ import {
   type Session,
   type Stretch,
 } from "./session";
-import { eraseStored, store, useStored, useStoredUnder } from "./stored";
+import { eraseStored, readStored, store, storedUnder, useStored, useStoredUnder } from "./stored";
 import { MAX_ENTRIES, parseGoal, parseLog, type Entry, type PlacedEntry } from "./studyLog";
 import { useNow } from "./useNow";
 
 const LOG = "tala-log-";
 const GOAL = "tala-goal";
-const sessionKey = (code: string) => `tala-session-${code}`;
+const SESSION = "tala-session-";
+const sessionKey = (code: string) => SESSION + code;
 
 export type Pace = Omit<Rounds, "startedAt">;
 
-const read = (code: string) => parseSession(localStorage.getItem(sessionKey(code)));
+const read = (code: string) => parseSession(readStored(sessionKey(code)));
 const write = (code: string, session: Session | null) =>
   store(sessionKey(code), session && JSON.stringify(session));
 
 /** The timer at your seat and the log it fills. Both stay in this browser. */
-export function useStudy(code: string, plan: Plan, history: History | null, checked: boolean) {
+export function useStudy(code: string, plan: Plan, history: History | null, checkedAt: number) {
   const stored = useStored(sessionKey(code));
   const session = useMemo(() => parseSession(stored), [stored]);
   const [turns, setTurns] = useState(0);
 
   const keep = useCallback(
-    (from: Session, rounds: readonly Stretch[]) => {
-      const zone = findZone(plan, from.zoneId)?.name ?? from.zoneId;
+    (from: Session, rounds: readonly Stretch[], room = code) => {
+      const here = room === code;
+      const zone = (here && findZone(plan, from.zoneId)?.name) || from.zoneId;
       const entries = rounds.flatMap((round): Entry[] => {
         const minutes = minutesIn(round);
         if (minutes < 1) return [];
         const { Quiet: quiet, measured } = sessionReport(
-          history?.recent ?? [],
+          here && history ? history.recent : [],
           from.zoneId,
           round.from,
           round.to
@@ -51,22 +53,23 @@ export function useStudy(code: string, plan: Plan, history: History | null, chec
         return [{ zone, endedAt: round.to, minutes, quiet, measured }];
       });
       if (entries.length === 0) return;
-      const before = parseLog(localStorage.getItem(LOG + code));
+      const before = parseLog(readStored(LOG + room));
       const log = [...entries.toReversed(), ...before].slice(0, MAX_ENTRIES);
-      store(LOG + code, JSON.stringify(log));
+      store(LOG + room, JSON.stringify(log));
     },
     [code, plan, history]
   );
 
   useEffect(() => {
     // Another tab may have logged these rounds already, so read what is stored right now.
-    const current = checked ? read(code) : null;
+    const current = read(code);
     if (!current) return;
-    const { over, rounds } = finished(current, Date.now());
+    // A round is logged once, so wait for readings that are newer than its end.
+    const { over, rounds } = finished(current, checkedAt);
     if (over <= current.logged) return;
     keep(current, rounds);
     write(code, { ...current, logged: over });
-  }, [code, session, turns, checked, keep]);
+  }, [code, session, checkedAt, keep]);
 
   useEffect(() => {
     const phase = session && phaseAt(session, Date.now());
@@ -88,8 +91,20 @@ export function useStudy(code: string, plan: Plan, history: History | null, chec
       if (current) keep(current, stretches(current, now).slice(current.logged));
       return current;
     };
+    // Nobody studies in two rooms at once, so a timer left on elsewhere ends here.
+    const endElsewhere = (now: number) => {
+      if (code === SAMPLE_CODE) return;
+      for (const key of storedUnder(SESSION)) {
+        const room = key.slice(SESSION.length);
+        const other = room === code || room === SAMPLE_CODE ? null : read(room);
+        if (!other) continue;
+        keep(other, stretches(other, now).slice(other.logged), room);
+        write(room, null);
+      }
+    };
     const start = (session: Session) => {
       keepRunning(session.from);
+      endElsewhere(session.from);
       write(code, session);
       void askToNotify();
     };
@@ -104,10 +119,13 @@ export function useStudy(code: string, plan: Plan, history: History | null, chec
         start({ ...session, logged: finished(session, now).over });
       },
       move(zoneId: string) {
-        if (read(code)?.zoneId === zoneId) return;
         const now = Date.now();
+        const before = read(code);
+        const over = before && !phaseAt(before, now);
+        if (before?.zoneId === zoneId && !over) return;
         const current = keepRunning(now);
-        if (current)
+        if (over) write(code, null);
+        else if (current)
           write(code, { ...current, zoneId, from: now, logged: finished(current, now).over });
       },
       end() {

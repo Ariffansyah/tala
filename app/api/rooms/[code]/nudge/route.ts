@@ -1,5 +1,6 @@
 import { parsePlan } from "@/lib/plan";
 import { isRoomCode, NUDGE_COOLDOWN_S, parseNudge } from "@/lib/readings";
+import { readJson } from "@/lib/request";
 import { broadcast, fail, offline } from "@/lib/rooms";
 import { admin } from "@/lib/supabaseAdmin";
 
@@ -15,7 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
   }
   if (!room.data) return fail(404, "That room does not exist.");
   const plan = parsePlan(room.data.plan);
-  const nudge = plan && parseNudge(await request.json().catch(() => null), plan);
+  const nudge = plan && parseNudge(await readJson(request), plan);
   if (!nudge) return fail(400, "That zone is not in this room.");
 
   const now = Date.now();

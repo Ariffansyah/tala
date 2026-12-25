@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { phoneProof } from "./phone";
 import { EMIT_MS, readingFrom, SAMPLE_CODE, type Reading, type ZoneAverage } from "./readings";
 import { store, useStored } from "./stored";
 import { useAcoustics } from "./useAcoustics";
@@ -14,9 +15,10 @@ const placeKey = (code: string) => `tala-listening-${code}`;
 
 type Tally = { zoneId: string; since: number; count: number; db: number; speech: number };
 
-export function useSensor(code: string, send: (reading: Reading) => void) {
+export function useSensor(code: string, send: (reading: Reading) => Promise<string | null>) {
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [saved, setSaved] = useState(0);
+  const [refused, setRefused] = useState<string | null>(null);
   const emittedAt = useRef(-Infinity);
   const tally = useRef<Tally | null>(null);
   const latest = useRef<Reading | null>(null);
@@ -28,7 +30,7 @@ export function useSensor(code: string, send: (reading: Reading) => void) {
       const response = await fetch(`/api/rooms/${code}/readings`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(average),
+        body: JSON.stringify({ ...average, ...phoneProof(code) }),
         keepalive: true,
       });
       if (response.ok) setSaved((count) => count + 1);
@@ -59,6 +61,7 @@ export function useSensor(code: string, send: (reading: Reading) => void) {
     return () => {
       document.removeEventListener("visibilitychange", onHidden);
       removeEventListener("pagehide", flush);
+      flush();
     };
   }, [flush]);
 
@@ -88,33 +91,44 @@ export function useSensor(code: string, send: (reading: Reading) => void) {
     emittedAt.current = performance.now();
     const reading = readingFrom(zoneId, heard);
     latest.current = reading;
-    send(reading);
+    void send(reading).then(setRefused);
     count(reading);
   });
 
   useWakeLock(acoustics.status === "live");
 
-  const start = (nextZone: string, stays = true) => {
+  // A lost microphone stops by itself. The server dates an average when it arrives, so send it now.
+  useEffect(() => {
+    if (acoustics.status === "idle") flush();
+  }, [acoustics.status, flush]);
+
+  const start = async (nextZone: string, stays = true) => {
+    flush();
     emittedAt.current = -Infinity;
-    tally.current = null;
     latest.current = null;
     setZoneId(nextZone);
-    if (stays) store(placeKey(code), nextZone, sessionStorage);
-    return acoustics.start();
+    const started = await acoustics.start();
+    if (started && stays) store(placeKey(code), nextZone, "sessionStorage");
+    return started;
   };
 
   const stopEngine = acoustics.stop;
   const stop = useCallback(() => {
     flush();
     stopEngine();
-    store(placeKey(code), null, sessionStorage);
+    store(placeKey(code), null, "sessionStorage");
   }, [code, flush, stopEngine]);
+
+  const cancel = () => {
+    tally.current = null;
+    stopEngine();
+  };
 
   const finish = async () => {
     const reading = latest.current;
     tally.current = null;
     stopEngine();
-    if (!reading) return null;
+    if (!reading || performance.now() - emittedAt.current > EMIT_MS * 2) return null;
     const { dbLevel, speechEnergy } = reading;
     const kept = await save({ zoneId: reading.zoneId, avgDb: dbLevel, speechEnergy });
     return kept ? reading : null;
@@ -122,14 +136,15 @@ export function useSensor(code: string, send: (reading: Reading) => void) {
 
   return {
     ...acoustics,
+    problem: acoustics.problem ?? (acoustics.status === "live" ? refused : null),
     zoneId: acoustics.status === "idle" ? null : zoneId,
     lastPlace: acoustics.status === "idle" ? lastPlace : null,
     saved,
     start,
     stop,
     finish,
-    cancel: stopEngine,
-    forgetPlace: () => store(placeKey(code), null, sessionStorage),
+    cancel,
+    forgetPlace: () => store(placeKey(code), null, "sessionStorage"),
   };
 }
 

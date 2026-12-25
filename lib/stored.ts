@@ -2,21 +2,42 @@ import { useSyncExternalStore } from "react";
 
 const CHANGED = "tala-stored";
 
-export function store(key: string, value: string | null, area: Storage = localStorage) {
-  if (value === null) area.removeItem(key);
-  else area.setItem(key, value);
+type Area = "localStorage" | "sessionStorage";
+
+// Any use of storage throws when the browser blocks site data. Then these last until the page closes.
+const memory = new Map<string, string>();
+
+export function readStored(key: string, area: Area = "localStorage") {
+  try {
+    return window[area].getItem(key);
+  } catch {
+    return memory.get(key) ?? null;
+  }
+}
+
+export function store(key: string, value: string | null, area: Area = "localStorage") {
+  try {
+    if (value === null) window[area].removeItem(key);
+    else window[area].setItem(key, value);
+  } catch {
+    if (value === null) memory.delete(key);
+    else memory.set(key, value);
+  }
   dispatchEvent(new Event(CHANGED));
 }
 
-const under = (prefix: string) =>
-  Object.keys(localStorage)
-    .filter((key) => key.startsWith(prefix))
-    .toSorted();
-
-export function eraseStored(prefix: string) {
-  for (const key of under(prefix)) localStorage.removeItem(key);
-  dispatchEvent(new Event(CHANGED));
+export function storedUnder(prefix: string) {
+  let keys: string[];
+  try {
+    keys = Object.keys(localStorage);
+  } catch {
+    keys = [...memory.keys()];
+  }
+  return keys.filter((key) => key.startsWith(prefix)).toSorted();
 }
+
+export const eraseStored = (prefix: string) =>
+  storedUnder(prefix).forEach((key) => store(key, null));
 
 const subscribe = (notify: () => void) => {
   addEventListener(CHANGED, notify);
@@ -27,10 +48,10 @@ const subscribe = (notify: () => void) => {
   };
 };
 
-export const useStored = (key: string, area: "localStorage" | "sessionStorage" = "localStorage") =>
+export const useStored = (key: string, area?: Area) =>
   useSyncExternalStore(
     subscribe,
-    () => window[area].getItem(key),
+    () => readStored(key, area),
     () => null
   );
 
@@ -40,7 +61,7 @@ export const useStoredUnder = (prefix: string) =>
     subscribe,
     () =>
       JSON.stringify(
-        Object.fromEntries(under(prefix).map((key) => [key, localStorage.getItem(key)]))
+        Object.fromEntries(storedUnder(prefix).map((key) => [key, readStored(key)]))
       ),
     () => "{}"
   );

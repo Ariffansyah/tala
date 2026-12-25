@@ -27,7 +27,7 @@ Tala looks like cut paper. Each zone is a stack of sheets: a higher stack is a l
 For someone looking for a seat:
 
 - The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn in grey paper and marked with their age, then the zone that is usually quietest at this hour.
-- Ask Tala takes a plain sentence, such as "sit me somewhere calm for 50 minutes" or "it is too loud here", and does it: finds a seat, checks you in, starts the timer or the mask, watches a zone, or plans a visit. Anything other people would see waits for you to press a button.
+- Ask Tala takes a plain sentence, such as "sit me somewhere calm for 50 minutes" or "it is too loud here", and does it: finds a seat, checks you in, starts the timer or the mask, watches a zone, or plans a visit. Asking other people for quiet waits for you to press a button.
 - Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first. Both are under Options.
 - A zone says when it is getting louder or quieter, and how loud it usually is at this hour.
 - Plan a visit takes a day and a length, and names the zones and hours that are usually quietest. It uses that weekday when it has enough readings, and every day when it does not.
@@ -64,8 +64,10 @@ The start page and the sample room work without any setup. Real rooms need Supab
 
 1. Create a free Supabase project.
 2. Run `supabase/schema.sql` in the SQL editor.
-3. In Realtime settings, keep public channel access allowed.
+3. In Realtime settings, turn off public access. Tala only uses private channels.
 4. Fill in `.env.local` and restart. Newer projects have no `anon` or `service_role` key. Put the publishable key in `NEXT_PUBLIC_SUPABASE_ANON_KEY` and the secret key in `SUPABASE_SERVICE_ROLE_KEY`.
+
+When you update Tala, run `supabase/schema.sql` again before you deploy. It can run any number of times and keeps your rooms. Then reload the page on every phone that is listening.
 
 Keep the secret key out of chats and commits. It can read and change everything in the project.
 
@@ -118,15 +120,18 @@ Walls are straight, and pieces turn in quarter turns. Print the signs and the br
 - Anyone with the room code can view the room, take a seat, place a phone, walk the room, and send a nudge.
 - Only the owner link can change the floor plan, focus rounds, silent hours, and the message. The server stores a hash of its key.
 - Tables are closed to the public key. All reads and writes go through route handlers that validate input.
-- History keeps at most one average per zone per minute. A room accepts one nudge every 20 seconds, enforced in Postgres.
-- Live readings and seats go between browsers over a public channel, so a person with the code could send false ones. Receivers validate every payload.
+- A change to the room is refused when someone else changed the room since that page last loaded it, so two owners cannot undo each other's work unseen.
+- History keeps at most one average per zone per minute. The server sends one nudge every 20 seconds, enforced in Postgres.
+- Readings, nudges and changes to the room only arrive through the server. The room's channel is private, and the database lets a browser listen to it and share a seat, nothing more.
+- While a phone listens in a zone, no other phone can report for that zone. A phone that scanned its code at the front desk takes the zone from one that did not, so show those codes only to phones you set up. In a zone without a phone, anyone with the room code can place one.
+- Seats come from the browsers themselves, so a person with the code could still add false ones. Receivers validate every payload.
 - A seat shares its zone, the timer that runs there, and how many seats you say are left. It carries no name, and it goes when you leave or close the page.
-- A question to Ask Tala goes from the server to Groq with the seat, the zone names, their rules and their loudness. Nothing else goes with it, and Tala does not store it. Anyone with the room code can ask, so they share your Groq limits.
+- A question to Ask Tala goes from the server to Groq with the seat, the zone names, their rules and their loudness. Nothing else goes with it, and Tala does not store it. Anyone with the room code can ask, and so can visitors of the sample room, so they all share your Groq limits. One network can ask 20 questions in ten minutes. To count them, the database keeps a hash of the network address, and removes it at the first question or new room after those ten minutes.
 - The study week, the daily goal, the list of visited rooms, and the microphone setting stay in the browser.
 
 ## Free tier use
 
-Each phone sends one message every 2 seconds, and every other open client receives it. Six phones and one room screen produce about 75,000 Realtime messages an hour. In December 2026 the free plan included 2 million messages a month, which is about 26 hours for a room that size, and 100 messages a second, which is six phones and about 27 other open pages. Seats add a message to every open page when someone sits down, leaves, starts a timer, or says how many seats are left. Check the [current limits](https://supabase.com/docs/guides/realtime/limits) before running a room all day.
+Each phone sends a reading to the server every 2 seconds, and the server passes it on to every open page. Six phones and one room screen produce about 86,000 Realtime messages an hour. In December 2026 the free plan included 2 million messages a month, which is about 23 hours for a room that size, and 100 messages a second, which is six phones and about 26 other open pages. The same six phones make about 11,000 requests an hour to the server. Vercel's free plan included 1 million a month, so the Realtime limit comes first. Seats add a message to every open page when someone sits down, leaves, starts a timer, or says how many seats are left. Check the [current limits](https://supabase.com/docs/guides/realtime/limits) before running a room all day.
 
 Groq counts its limits per model, and Ask Tala tries a second model when the first runs out. In December 2026 its limits page listed 100 requests a day and 10 a minute for each of the two. Check the [current limits](https://console.groq.com/docs/rate-limits).
 

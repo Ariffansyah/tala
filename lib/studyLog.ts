@@ -46,6 +46,16 @@ const startOfDay = (now: number, daysAgo: number) => {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysAgo).getTime();
 };
 
+/** The minutes of an entry that fall between two moments, and how many of those were quiet. */
+function within({ endedAt, minutes, quiet }: Entry, from: number, to: number) {
+  const startedAt = endedAt - minutes * MINUTE_MS;
+  const until = (at: number) =>
+    Math.min(minutes, Math.max(0, Math.round((at - startedAt) / MINUTE_MS)));
+  const calm = (count: number) =>
+    minutes > 0 ? Math.round((Math.min(quiet, minutes) * count) / minutes) : 0;
+  return { minutes: until(to) - until(from), quiet: calm(until(to)) - calm(until(from)) };
+}
+
 /** The last seven calendar days, today last, and the place with the largest quiet share. */
 export function studyWeek(entries: readonly PlacedEntry[], now: number) {
   const starts = Array.from({ length: DAYS_SHOWN }, (_, index) =>
@@ -53,11 +63,11 @@ export function studyWeek(entries: readonly PlacedEntry[], now: number) {
   );
   const days: Day[] = starts.map((at, index) => {
     const end = starts[index + 1] ?? startOfDay(now, -1);
-    const own = entries.filter(({ endedAt }) => endedAt >= at && endedAt < end);
+    const own = entries.map((entry) => within(entry, at, end));
     return {
       at,
       minutes: own.reduce((sum, entry) => sum + entry.minutes, 0),
-      quiet: own.reduce((sum, entry) => sum + Math.min(entry.quiet, entry.minutes), 0),
+      quiet: own.reduce((sum, entry) => sum + entry.quiet, 0),
     };
   });
   const week = entries.filter(({ endedAt }) => endedAt >= starts[0]);

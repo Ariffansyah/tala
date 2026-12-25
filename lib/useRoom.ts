@@ -1,10 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openLink, UNREACHABLE, type Connection, type RoomLink } from "./link";
 import { countSeats, parsePeople, type Presence } from "./people";
-import type { Plan } from "./plan";
+import { parsePlan, type Plan } from "./plan";
 import {
   EMIT_MS,
   NUDGE_COOLDOWN_S,
@@ -15,8 +14,11 @@ import {
   type ZoneReadings,
 } from "./readings";
 
-export function useRoom(code: string, plan: Plan) {
-  const router = useRouter();
+const PLAN_CHECK_MS = 1000;
+
+export function useRoom(code: string, serverPlan: Plan) {
+  // Kept here, because refreshing the page for a new plan can reload it and stop a listening phone.
+  const [plan, setPlan] = useState(serverPlan);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [readings, setReadings] = useState<ZoneReadings>({});
   const [nudges, setNudges] = useState(0);
@@ -35,6 +37,16 @@ export function useRoom(code: string, plan: Plan) {
     const seenAt = new Map<string, number>();
     let lastNudge = -Infinity;
     let settling: ReturnType<typeof setTimeout> | undefined;
+    let checking: ReturnType<typeof setTimeout> | undefined;
+
+    // Joining and a change can come at the same moment, and one request answers both.
+    const checkPlan = () => {
+      checking ??= setTimeout(async () => {
+        checking = undefined;
+        const next = await opened.readPlan();
+        if (next && JSON.stringify(next) !== JSON.stringify(latestPlan.current)) setPlan(next);
+      }, PLAN_CHECK_MS);
+    };
 
     const opened = openLink(code, self, {
       onReading(payload) {
@@ -59,12 +71,9 @@ export function useRoom(code: string, plan: Plan) {
         clearTimeout(settling);
         if (next !== "live") return setSettled(false);
         settling = setTimeout(() => setSettled(true), EMIT_MS * 1.5);
-        // A failed refresh reloads the page and stops a listening phone, so ask the server first.
-        void opened.planChanged(latestPlan.current).then((changed) => {
-          if (changed) router.refresh();
-        });
+        checkPlan();
       },
-      onPlan: () => router.refresh(),
+      onPlan: checkPlan,
     });
     link.current = opened;
 
@@ -83,19 +92,24 @@ export function useRoom(code: string, plan: Plan) {
     return () => {
       clearInterval(prune);
       clearTimeout(settling);
+      clearTimeout(checking);
       opened.close();
       link.current = null;
     };
-  }, [code, self, router]);
+  }, [code, self]);
 
   const actions = useMemo(
     () => ({
-      send: (reading: Reading) => link.current?.send(reading),
+      send: async (reading: Reading) => (await link.current?.send(reading)) ?? null,
       sit: (presence: Presence | null) => link.current?.sit(presence),
       nudge: async (zoneId?: string) =>
         link.current?.nudge(zoneId) ?? { message: UNREACHABLE, retryAfter: 0 },
-      savePlan: async (next: Plan) =>
-        link.current ? link.current.savePlan(next) : UNREACHABLE,
+      savePlan: async (next: Plan) => {
+        if (!link.current) return UNREACHABLE;
+        const problem = await link.current.savePlan(next, latestPlan.current);
+        if (problem === null) setPlan(parsePlan(next) ?? next);
+        return problem;
+      },
     }),
     []
   );

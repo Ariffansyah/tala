@@ -30,6 +30,7 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
   const [measured, setMeasured] = useState<Measured>({});
   const [skipped, setSkipped] = useState<string[]>([]);
   const [aimed, setAimed] = useState<string | null>(null);
+  const [tried, setTried] = useState<string | null>(null);
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -41,7 +42,8 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
     (zone) =>
       !measured[zone.id] &&
       !skipped.includes(zone.id) &&
-      (!readings[zone.id] || zone.id === measuring?.id)
+      // The readings of this phone stay for a few seconds after it stops.
+      (!readings[zone.id] || zone.id === tried)
   );
   const first = measuring ?? open.find((zone) => zone.id === aimed);
   const rest = open.filter((zone) => zone.id !== first?.id);
@@ -62,14 +64,17 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
 
   const measure = async (zone: Zone) => {
     setFailed(null);
+    setEndsAt(null);
+    setTried(zone.id);
+    setAimed(zone.id);
     if (await sensor.start(zone.id, false)) setEndsAt(Date.now() + MEASURE_MS);
   };
 
   const finish = async () => {
     setEndsAt(null);
     const reading = await sensor.finish();
-    if (reading) setMeasured((all) => ({ ...all, [reading.zoneId]: reading }));
-    else setFailed(measuring?.name ?? null);
+    if (!reading) return setFailed(findZone(plan, tried)?.name ?? null);
+    setMeasured((all) => ({ ...all, [reading.zoneId]: reading }));
     setAimed(null);
   };
   const latestFinish = useRef(finish);
@@ -118,13 +123,16 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
     <Page back={<BackLink href={`/room/${code}`} to="Map" />} code={code}>
       <div className="walk-grid" style={planShape(sizeOf(plan))}>
         <div className="self-start">
-          <div aria-live="polite">
+          {/* The seconds count down on screen, and a screen reader would read out each one. */}
+          <div aria-live={measuring ? "off" : "polite"}>
             {measuring ? (
               <>
                 <h1 className="title text-8xl leading-[0.95]">
                   <Digits>{say.title}</Digits>
                 </h1>
-                <p className="mt-3 max-w-prose text-lg">{say.detail}</p>
+                <p className="mt-3 max-w-prose text-lg" role="status">
+                  {say.detail}
+                </p>
               </>
             ) : (
               <Lead as="h1" title={say.title}>

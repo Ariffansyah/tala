@@ -39,50 +39,58 @@ export async function startEngine(
   };
   try {
     stream = await openMicrophone();
-    await context.resume();
+    // Not awaited: during a phone call this never settles, and then Stop could not reach the microphone.
+    void context.resume().catch(() => {});
+
+    const [track] = stream.getAudioTracks();
+    track.addEventListener("ended", onLost);
+    const analyser = new AnalyserNode(context, { fftSize: FFT_SIZE, smoothingTimeConstant: 0 });
+    const silent = new GainNode(context, { gain: 0 });
+    context.createMediaStreamSource(stream).connect(analyser);
+    analyser.connect(silent).connect(context.destination);
+
+    const spectrum = new Float32Array(analyser.frequencyBinCount);
+    const measure = loudnessMeter(context.sampleRate / FFT_SIZE, spectrum.length);
+    const signal = new Signal();
+    signal.trim = trim;
+    const startedAt = context.currentTime;
+    let lastTick = -Infinity;
+    let lastSnapshot = 0;
+
+    const stopTicker = startTicker(TICK_MS, () => {
+      const t = performance.now();
+      // After a blocked page the late ticks arrive together and would count one instant many times.
+      if (t - lastTick < TICK_MS / 2) return;
+      lastTick = t;
+
+      const frame = { t, db: 0, bandDb: 0 };
+      if (context.state !== "running") {
+        void context.resume().catch(() => {});
+      } else {
+        if (context.currentTime - startedAt < 0.2) return;
+        analyser.getFloatFrequencyData(spectrum);
+        const { total, band } = measure(spectrum);
+        frame.db = toRoomDb(total);
+        frame.bandDb = toRoomDb(band);
+      }
+      const snapshot = signal.push(frame);
+
+      if (snapshot && t - lastSnapshot >= SNAPSHOT_MS) {
+        lastSnapshot = t;
+        onSnapshot(snapshot);
+      }
+    });
+
+    return {
+      signal,
+      microphone: track.label,
+      stop() {
+        stopTicker();
+        release();
+      },
+    };
   } catch (error) {
     release();
     throw error;
   }
-
-  const [track] = stream.getAudioTracks();
-  track.addEventListener("ended", onLost);
-  const analyser = new AnalyserNode(context, { fftSize: FFT_SIZE, smoothingTimeConstant: 0 });
-  const silent = new GainNode(context, { gain: 0 });
-  context.createMediaStreamSource(stream).connect(analyser);
-  analyser.connect(silent).connect(context.destination);
-
-  const spectrum = new Float32Array(analyser.frequencyBinCount);
-  const measure = loudnessMeter(context.sampleRate / FFT_SIZE, spectrum.length);
-  const signal = new Signal();
-  signal.trim = trim;
-  const startedAt = context.currentTime;
-  let lastSnapshot = 0;
-
-  const stopTicker = startTicker(TICK_MS, () => {
-    if (context.state !== "running") {
-      void context.resume().catch(() => {});
-      return;
-    }
-    if (context.currentTime - startedAt < 0.2) return;
-
-    analyser.getFloatFrequencyData(spectrum);
-    const { total, band } = measure(spectrum);
-    const t = performance.now();
-    const snapshot = signal.push({ t, db: toRoomDb(total), bandDb: toRoomDb(band) });
-
-    if (snapshot && t - lastSnapshot >= SNAPSHOT_MS) {
-      lastSnapshot = t;
-      onSnapshot(snapshot);
-    }
-  });
-
-  return {
-    signal,
-    microphone: track.label,
-    stop() {
-      stopTicker();
-      release();
-    },
-  };
 }

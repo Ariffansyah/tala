@@ -55,7 +55,7 @@ function Report({ session, history, zone }: { session: Session; history: History
         ))}
       </div>
       <p className="mt-2 text-sm text-muted">
-        So far: {parts.map(({ name, minutes }) => `${minutes} min ${name}`).join(", ")}.
+        In the last hour: {parts.map(({ name, minutes }) => `${minutes} min ${name}`).join(", ")}.
       </p>
     </div>
   );

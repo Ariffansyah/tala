@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BEST, SEAT, type Step } from "@/lib/ask";
 import { hourLabel, minutesText } from "@/lib/clock";
-import { dayName, earlierReadings, visitsOn } from "@/lib/history";
+import { dayName, earlierReadings, usualSpot, visitsOn } from "@/lib/history";
 import { MASK_SOUND } from "@/lib/mask";
-import { claimFromAddress } from "@/lib/owner";
+import { useOwnerLink } from "@/lib/owner";
 import { groupAt, spacesNow, type Space } from "@/lib/people";
 import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating, type Zone } from "@/lib/plan";
 import {
@@ -31,6 +31,7 @@ import { useStudy, useStudyLog } from "@/lib/useStudy";
 import { rememberRoom } from "@/lib/visited";
 import { Answer } from "./Answer";
 import { Ask, type Done } from "./Ask";
+import { Asked } from "./Asked";
 import { Choice } from "./Choice";
 import { FloorKey } from "./FloorKey";
 import { FloorPlan, minutesSince } from "./FloorPlan";
@@ -70,7 +71,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const sample = code === SAMPLE_CODE;
   const link = useRoom(code, serverPlan);
   const sensor = useSensor(code, link.send);
-  const { history, failed, retry } = useHistory(code, sensor.saved);
+  const { history, failed, checkedAt, retry } = useHistory(code, sensor.saved);
   const now = useNow(10_000);
   const origin = usePhoneOrigin();
   const [intent, setIntent] = useState<Intent>("focus");
@@ -82,9 +83,9 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const [chosenSeat, setChosenSeat] = useState<string | null>();
   const [space, setSpace] = useState<Space | null>(null);
   const [heldBest, setHeldBest] = useState<string>();
-  const [signShown, setSignShown] = useState(false);
+  const [signShown, setSignShown] = useState<string | null>(null);
   const [studying, setStudying] = useState(false);
-  const study = useStudy(code, serverPlan, history, history !== null || failed);
+  const study = useStudy(code, link.plan, history, checkedAt);
   const log = useStudyLog(code);
 
   const { plan, period } = useMemo(() => rulesNow(link.plan, now), [link.plan, now]);
@@ -109,10 +110,9 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const best = bestFor(intent, seating, heldBest);
   if (best?.id !== heldBest) setHeldBest(best?.id);
 
+  useOwnerLink(code);
   useEffect(() => {
-    if (sample) return;
-    void claimFromAddress(code);
-    rememberRoom(code);
+    if (!sample) rememberRoom(code);
   }, [code, sample]);
 
   const sensorId = sensor.zoneId;
@@ -133,7 +133,8 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
 
   // After a reload a running timer still knows where you sit.
   const timing = study.session && phaseAt(study.session, now) ? study.session : null;
-  const seat = chosenSeat === undefined ? (timing?.zoneId ?? null) : chosenSeat;
+  if (chosenSeat === undefined && timing) setChosenSeat(timing.zoneId);
+  const seat = chosenSeat ?? null;
   const shared = timing?.zoneId === seat ? timing : null;
   const { sit } = link;
   useEffect(() => {
@@ -158,7 +159,8 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
     if (zoneId) study.move(zoneId);
     else study.end();
     setChosenSeat(zoneId);
-    if (!zoneId) setStudying(false);
+    if (zoneId) setIntent("focus");
+    else setStudying(false);
   };
   const sitDown = (zoneId: string) => {
     sitAt(zoneId);
@@ -177,14 +179,18 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
     ? levels.reduce((sum, db) => sum + db, 0) / levels.length
     : null;
 
-  const listeningElsewhere = sensorZone && chosen?.id !== sensorZone.id;
+  const listeningElsewhere =
+    sensor.status === "live" && sensorZone && chosen?.id !== sensorZone.id;
   const lastPlace = findZone(plan, sensor.lastPlace);
   const hasNotice = Boolean(alert.calmZone || listeningElsewhere || lastPlace);
   const seatZone = findZone(plan, seat);
   const seatReading = seatZone && readings[seatZone.id];
   const bestReading = best && readings[best.id];
   const quieter =
-    seatReading && bestReading && RANK[bestReading.state] < RANK[seatReading.state]
+    seatReading &&
+    bestReading &&
+    seatZone.use !== "group" &&
+    RANK[bestReading.state] < RANK[seatReading.state]
       ? best
       : undefined;
   const groupOf = (zoneId: string) => groupAt(people, zoneId, self, now);
@@ -218,11 +224,24 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
       const kind = step.seating || null;
       if (action === "find_quiet" || action === "find_talk") {
         const need = action === "find_talk" ? "talk" : "focus";
-        found = bestFor(need, kind);
+        const hour = new Date().getHours();
+        found =
+          bestFor(need, kind, heldBest) ??
+          (need === "focus"
+            ? usualSpot(withSeating(plan, kind), history?.week ?? [], hour)?.zone
+            : undefined);
         setIntent(need);
         setWanted(kind);
         setPicked(null);
-        return [found ? pointAt(found) : { text: "No spot in this room fits that." }];
+        if (found) return [pointAt(found)];
+        return [
+          {
+            text:
+              need === "focus"
+                ? "Nobody has measured this room lately, so Tala cannot name a calm spot."
+                : "No spot in this room fits that.",
+          },
+        ];
       }
       if (action === "mask_off") {
         mask.stop();
@@ -242,10 +261,12 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
         return [{ text: "Focus mask on", note }];
       }
       if (action === "plan") {
-        const hours = Math.min(3, Math.max(1, Math.round(minutes / 60) || 2));
+        if (!history)
+          return [{ text: "The earlier readings have not loaded, so ask again in a moment." }];
+        const hours = minutes > 0 ? Math.min(3, Math.ceil(minutes / 60)) : 2;
         const { day, visits } = visitsOn(
           withSeating(link.plan, kind),
-          history?.week ?? [],
+          history.week,
           days,
           hours,
           Date.now()
@@ -260,9 +281,8 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
         }));
       }
 
-      const named =
-        step.zone === SEAT ? sitting : step.zone === BEST ? found : findZone(plan, step.zone);
-      const zone = named ?? sitting ?? found;
+      const named = step.zone === SEAT ? sitting : findZone(plan, step.zone);
+      const zone = step.zone === BEST ? found : (named ?? sitting ?? found);
       if (!zone) return [{ text: "Pick a spot on the map first, so Tala knows which one you mean." }];
       const seatPress = { label: "My seat", run: () => open("seat") };
       if (action === "sit") {
@@ -343,6 +363,13 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
       </nav>
 
       <div className="notices">
+        {sensorZone && signShown !== sensorZone.id && (
+          <Asked
+            key={sensorZone.id}
+            zone={sensorZone}
+            nudges={room.nudges + (room.asks[sensorZone.id] ?? 0)}
+          />
+        )}
         {alert.calmZone && (
           <div role="alert">
             {alert.calmZone.name} has been quiet for {CALM_MINUTES} minutes
@@ -368,7 +395,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
         )}
         {lastPlace && (
           <div role="status">
-            This device was listening at {lastPlace.name}
+            <span>{sensor.problem ?? `This device was listening at ${lastPlace.name}`}</span>
             <button type="button" className="btn" onClick={() => void sensor.start(lastPlace.id)}>
               Listen again
             </button>
@@ -391,13 +418,13 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
           onClose={() => setStudying(false)}
         />
       )}
-      {signShown && sensorZone && (
+      {sensorZone && signShown === sensorZone.id && (
         <TableSign
           zone={sensorZone}
           period={period}
           sensor={sensor}
           nudges={room.nudges + (room.asks[sensorZone.id] ?? 0)}
-          onClose={() => setSignShown(false)}
+          onClose={() => setSignShown(null)}
         />
       )}
     </>
@@ -618,7 +645,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
               studying={groupOf(shown.id)?.people ?? 0}
               alert={alert}
               onSit={(sitting) => (sitting ? sitDown(shown.id) : sitAt(null))}
-              onShowSign={() => setSignShown(true)}
+              onShowSign={() => setSignShown(shown.id)}
               onClose={() => setPicked(null)}
             />
           </Sheet>

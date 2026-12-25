@@ -15,12 +15,17 @@ export type Done = {
   press?: { label: string; run: () => void | Promise<string> };
 };
 
-async function askTala(code: string, body: Record<string, unknown>): Promise<Answer | string> {
+async function askTala(
+  code: string,
+  body: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<Answer | string> {
   try {
     const response = await fetch(`/api/rooms/${code}/ask`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     });
     const answer: Answer & { error?: string } = await response.json();
     return response.ok ? answer : (answer.error ?? UNREACHABLE);
@@ -31,10 +36,13 @@ async function askTala(code: string, body: Record<string, unknown>): Promise<Ans
 
 function Result({ done, order }: { done: Done; order: number }) {
   const [pressed, setPressed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const { text, note, state, press } = done;
   const run = async () => {
+    setBusy(true);
     const said = await press?.run();
     if (said) setPressed(said);
+    setBusy(false);
   };
   return (
     <li
@@ -47,7 +55,7 @@ function Result({ done, order }: { done: Done; order: number }) {
         {note && !pressed && <span className="block text-sm text-muted">{note}</span>}
       </span>
       {press && !pressed && (
-        <button type="button" className="btn shrink-0" onClick={() => void run()}>
+        <button type="button" className="btn shrink-0" disabled={busy} onClick={() => void run()}>
           {press.label}
         </button>
       )}
@@ -71,12 +79,18 @@ export function Ask({ code, known, seat, noisy, ideas, onSteps }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<(Turn & { done: Done[] }) | null>(null);
   const carryOut = useRef(onSteps);
+  const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
     carryOut.current = onSteps;
   });
 
+  // An answer starts timers and sound, so it must not arrive after the person has left.
+  useEffect(() => () => request.current?.abort(), []);
+
   const clear = () => {
+    request.current?.abort();
+    setAsking(null);
     setOpen(false);
     setAnswer(null);
     setProblem(null);
@@ -87,19 +101,25 @@ export function Ask({ code, known, seat, noisy, ideas, onSteps }: Props) {
     setOpen(true);
     setProblem(null);
     setAsking(question);
-    const reply = await askTala(code, {
-      question,
-      before: answer && { question: answer.question, say: answer.say },
-      readings: Object.values(known),
-      seat,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
+    const { signal } = (request.current = new AbortController());
+    const reply = await askTala(
+      code,
+      {
+        question,
+        before: answer && { question: answer.question, say: answer.say },
+        readings: Object.values(known),
+        seat,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
+      signal
+    );
+    if (signal.aborted) return;
     setAsking(null);
     if (typeof reply === "string") {
-      setText(question);
+      setText((typed) => typed || question);
       return setProblem(reply);
     }
-    setText("");
+    setText((typed) => (typed === question ? "" : typed));
     setAnswer({ question, say: reply.say, done: carryOut.current(reply.steps) });
   };
 

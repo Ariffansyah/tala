@@ -88,7 +88,11 @@ export function Answer({ children, ...props }: Props & { children: React.ReactNo
   const { title, detail } = compose(props);
   return (
     <div className="grid gap-4 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-8 short:grid">
-      <div aria-live="polite" className="lg:max-w-[34rem]">
+      {/* Only the title is announced. The detail holds the decibels, which change every two seconds. */}
+      <p className="sr-only" role="status">
+        {title}
+      </p>
+      <div className="lg:max-w-[34rem]">
         <Lead
           as="h1"
           title={title}

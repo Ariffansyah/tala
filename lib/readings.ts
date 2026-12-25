@@ -45,10 +45,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isState = (value: unknown): value is RoomState =>
   typeof value === "string" && Object.hasOwn(RANK, value);
 
-export function parseReading(value: unknown, plan: Plan): Reading | null {
+/** Without a plan, the caller still has to check that the zone exists. */
+export function parseReading(value: unknown, plan?: Plan): Reading | null {
   if (!isRecord(value)) return null;
   const { zoneId, dbLevel, speechEnergy, state, timestamp } = value;
-  if (typeof zoneId !== "string" || !findZone(plan, zoneId)) return null;
+  if (typeof zoneId !== "string" || (plan && !findZone(plan, zoneId))) return null;
   if (!inRange(dbLevel, 0, 130) || !inRange(speechEnergy, 0, 1) || !isState(state)) return null;
   if (!inRange(timestamp, 0, Number.MAX_SAFE_INTEGER)) return null;
   return { zoneId, dbLevel, speechEnergy, state, timestamp };
@@ -63,7 +64,8 @@ export function parseZoneAverage(value: unknown): ZoneAverage | null {
 }
 
 export function parseNudge(value: unknown, plan: Plan): { zoneId?: string } | null {
-  if (!isRecord(value) || value.zoneId === undefined) return {};
+  if (!isRecord(value)) return null;
+  if (value.zoneId === undefined) return {};
   const { zoneId } = value;
   return typeof zoneId === "string" && findZone(plan, zoneId) ? { zoneId } : null;
 }

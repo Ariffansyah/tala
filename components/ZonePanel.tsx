@@ -112,7 +112,7 @@ async function shareSpot(code: string, zone: Zone, reading: Reading | undefined)
     await navigator.clipboard.writeText(url);
     return `Link to ${zone.name} copied.`;
   } catch {
-    return "Copying was blocked. Copy the address from the browser instead.";
+    return `Copying was blocked. The link is ${url}`;
   }
 }
 

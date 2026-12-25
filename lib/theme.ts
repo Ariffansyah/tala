@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { store as keep } from "./stored.ts";
 
 const TONES = [
   "paper",
@@ -49,7 +50,7 @@ export const useStill = () => useSyncExternalStore(subscribe, isStill, () => fal
 
 function store(name: "theme" | "motion", value: string) {
   document.documentElement.dataset[name] = value;
-  localStorage.setItem(`tala-${name}`, value);
+  keep(`tala-${name}`, value);
 }
 
 export const setDark = (dark: boolean) => store("theme", dark ? "dark" : "light");

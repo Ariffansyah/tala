@@ -1,8 +1,11 @@
-import { store, useStored } from "./stored";
+import { useEffect, useState } from "react";
+import { keepPass, keepPassFrom, PHONE_HASH } from "./phone";
+import { isRoomCode } from "./readings";
+import { readStored, store, useStored } from "./stored";
 
 const keyName = (code: string) => `tala-owner-${code}`;
 
-export const ownerKey = (code: string) => localStorage.getItem(keyName(code));
+export const ownerKey = (code: string) => readStored(keyName(code));
 
 export const saveOwnerKey = (code: string, key: string) => store(keyName(code), key);
 
@@ -32,27 +35,59 @@ export async function copyOwnerLink(code: string) {
   }
 }
 
+/** Null when the server could not say. */
 async function opensRoom(code: string, key: string) {
   try {
-    const response = await fetch(`/api/rooms/${code}/owner`, {
+    const { ok, status } = await fetch(`/api/rooms/${code}/owner`, {
       method: "POST",
       headers: { authorization: `Bearer ${key}` },
     });
-    return response.ok;
+    return ok || (status === 403 ? false : null);
   } catch {
-    return false;
+    return null;
   }
 }
 
-export async function claimFromAddress(code: string) {
-  if (!location.hash.startsWith(HASH)) return;
-  const key = location.hash.slice(HASH.length);
-  history.replaceState(null, "", location.pathname);
-  if (!/^[\w-]{32}$/.test(key)) return;
-  const kept = ownerKey(code);
-  // The stored key may be the only copy, so a made-up link must not replace it.
-  if (kept === null || kept === key || (await opensRoom(code, key))) {
-    saveOwnerKey(code, key);
-    markLinkSaved(code);
+const cleanAddress = () => history.replaceState(null, "", location.pathname + location.search);
+
+async function claimFromAddress(code: string) {
+  const { hash } = location;
+  if (hash.startsWith(PHONE_HASH)) {
+    const pass = hash.slice(PHONE_HASH.length);
+    if (/^[0-9a-f]{64}$/.test(pass)) keepPass(code, pass);
+    cleanAddress();
+    return null;
   }
+  if (!hash.startsWith(HASH)) return null;
+  const key = hash.slice(HASH.length);
+  const opens =
+    key === ownerKey(code) || (/^[\w-]{32}$/.test(key) ? await opensRoom(code, key) : false);
+  // The address may hold the only copy of the key, so it stays there until the server has answered.
+  if (opens === null) return "The owner link could not be checked. Reload the page to try again.";
+  if (location.hash === hash) cleanAddress();
+  if (!opens) return "That owner link does not open this room.";
+  saveOwnerKey(code, key);
+  markLinkSaved(code);
+  return null;
+}
+
+/** Takes an owner key or a phone's pass out of the address. Says what went wrong, if anything did. */
+export function useOwnerLink(code: string) {
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isRoomCode(code)) return;
+    const claim = async () => {
+      setProblem(await claimFromAddress(code));
+      const key = ownerKey(code);
+      if (key) await keepPassFrom(code, key);
+    };
+    // Next takes over the address after the first effects. A key removed before that comes back later.
+    const first = setTimeout(claim);
+    addEventListener("hashchange", claim);
+    return () => {
+      clearTimeout(first);
+      removeEventListener("hashchange", claim);
+    };
+  }, [code]);
+  return problem;
 }

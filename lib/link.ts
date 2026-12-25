@@ -1,7 +1,15 @@
 import { ownerKey } from "./owner";
 import type { Presence } from "./people";
-import { EMIT_MS, NUDGE_COOLDOWN_S, roomTopic, SAMPLE_CODE, type Reading } from "./readings";
-import type { Plan } from "./plan";
+import { phoneProof } from "./phone";
+import {
+  EMIT_MS,
+  NUDGE_COOLDOWN_S,
+  roomTopic,
+  SAMPLE_CODE,
+  STALE_MS,
+  type Reading,
+} from "./readings";
+import { parsePlan, type Plan } from "./plan";
 import { samplePeople, sampleReadings } from "./sampleRoom";
 import { supabase } from "./supabaseBrowser";
 
@@ -19,15 +27,18 @@ export const UNREACHABLE = "The server could not be reached. Check your connecti
 
 const SENT = "Sent. The room screen shows it without a name.";
 const ASKED = "Sent. Only the phone on that table shows it.";
+const REJOIN_MS = 5000;
 
 type NudgeResult = { message: string; retryAfter: number };
 
 export type RoomLink = {
-  send: (reading: Reading) => void;
+  /** Says why the room does not take readings from this phone, if it does not. */
+  send: (reading: Reading) => Promise<string | null>;
   sit: (presence: Presence | null) => void;
   nudge: (zoneId?: string) => Promise<NudgeResult>;
-  planChanged: (from: Plan) => Promise<boolean>;
-  savePlan: (plan: Plan) => Promise<string | null>;
+  readPlan: () => Promise<Plan | null>;
+  /** `from` is the plan the change was made to. The server refuses when the room has another one now. */
+  savePlan: (plan: Plan, from: Plan) => Promise<string | null>;
   close: () => void;
 };
 
@@ -57,6 +68,7 @@ function openSample(self: string, events: LinkEvents): RoomLink {
     send(reading) {
       measuredHere.set(reading.zoneId, Date.now());
       events.onReading(reading);
+      return Promise.resolve(null);
     },
     sit(presence) {
       seat = presence;
@@ -69,7 +81,7 @@ function openSample(self: string, events: LinkEvents): RoomLink {
       events.onNudge({ zoneId });
       return Promise.resolve({ message: zoneId ? ASKED : SENT, retryAfter: NUDGE_COOLDOWN_S });
     },
-    planChanged: () => Promise.resolve(false),
+    readPlan: () => Promise.resolve(null),
     savePlan: () => Promise.resolve("The sample room cannot be changed."),
     close() {
       clearTimeout(opening);
@@ -81,23 +93,56 @@ function openSample(self: string, events: LinkEvents): RoomLink {
 function openRoom(code: string, self: string, events: LinkEvents): RoomLink {
   const client = supabase;
   let live = false;
+  let left = false;
   let seat: Presence | null = null;
-  const channel = client?.channel(roomTopic(code), { config: { presence: { key: self } } });
-  channel
-    ?.on("presence", { event: "sync" }, () => events.onPeople(channel.presenceState()))
-    .on("broadcast", { event: "reading" }, ({ payload }) => events.onReading(payload))
-    .on("broadcast", { event: "nudge" }, ({ payload }) => events.onNudge(payload))
-    .on("broadcast", { event: "plan" }, events.onPlan)
-    .subscribe((status) => {
-      live = status === "SUBSCRIBED";
-      if (live && seat) void channel.track(seat);
-      events.onConnection(live ? "live" : "offline");
+  let rejoining: ReturnType<typeof setTimeout> | undefined;
+  let sending = false;
+  let refused: string | null = null;
+
+  const join = () => {
+    // The database lets a browser listen here and share a seat. Only the server can send the rest.
+    const joined = client?.channel(roomTopic(code), {
+      config: { private: true, presence: { key: self } },
     });
+    joined
+      ?.on("presence", { event: "sync" }, () => events.onPeople(joined.presenceState()))
+      .on("broadcast", { event: "reading" }, ({ payload }) => events.onReading(payload))
+      .on("broadcast", { event: "nudge" }, ({ payload }) => events.onNudge(payload))
+      .on("broadcast", { event: "plan" }, events.onPlan)
+      .subscribe((status) => {
+        if (left) return;
+        live = status === "SUBSCRIBED";
+        if (live && seat) void joined.track(seat);
+        events.onConnection(live ? "live" : "offline");
+        // Supabase rejoins after an error, but never after the server closed the channel.
+        if (status === "CLOSED") {
+          rejoining = setTimeout(() => {
+            channel = join();
+          }, REJOIN_MS);
+        }
+      });
+    return joined;
+  };
+  let channel = join();
 
   return {
-    send(reading) {
-      events.onReading(reading);
-      if (live) void channel?.send({ type: "broadcast", event: "reading", payload: reading });
+    async send(reading) {
+      if (!refused) events.onReading(reading);
+      if (sending) return refused;
+      sending = true;
+      try {
+        const response = await fetch(`/api/rooms/${code}/live`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...reading, ...phoneProof(code) }),
+          signal: AbortSignal.timeout(STALE_MS),
+        });
+        refused = response.status === 409 ? (await response.json()).error : null;
+      } catch {
+        // The next reading is two seconds away and tries again.
+      }
+      sending = false;
+      return refused;
     },
     sit(presence) {
       const wasSeated = seat !== null;
@@ -126,15 +171,15 @@ function openRoom(code: string, self: string, events: LinkEvents): RoomLink {
         return { message: UNREACHABLE, retryAfter: 0 };
       }
     },
-    async planChanged(from) {
+    async readPlan() {
       try {
         const response = await fetch(`/api/rooms/${code}/plan`);
-        return response.ok && JSON.stringify(await response.json()) !== JSON.stringify(from);
+        return response.ok ? parsePlan(await response.json()) : null;
       } catch {
-        return false;
+        return null;
       }
     },
-    async savePlan(plan) {
+    async savePlan(plan, from) {
       try {
         const response = await fetch(`/api/rooms/${code}/plan`, {
           method: "PUT",
@@ -142,19 +187,19 @@ function openRoom(code: string, self: string, events: LinkEvents): RoomLink {
             "content-type": "application/json",
             authorization: `Bearer ${ownerKey(code) ?? ""}`,
           },
-          body: JSON.stringify(plan),
+          body: JSON.stringify({ ...plan, from }),
         });
-        if (!response.ok) {
-          const body: { error?: string } = await response.json();
-          return body.error ?? "The change was not saved. Try again.";
-        }
-        events.onPlan();
-        return null;
+        if (response.ok) return null;
+        if (response.status === 409) events.onPlan();
+        const body: { error?: string } = await response.json();
+        return body.error ?? "The change was not saved. Try again.";
       } catch {
         return UNREACHABLE;
       }
     },
     close() {
+      left = true;
+      clearTimeout(rejoining);
       if (channel) void client?.removeChannel(channel);
     },
   };

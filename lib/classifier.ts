@@ -63,8 +63,19 @@ export class Classifier {
   private burst: { start: number; last: number; levelBefore: number } | null = null;
   private lastSpikeAt: number | null = null;
   private rejected = 0;
+  private heardAt = -Infinity;
 
   push(frame: Frame, trim = 0): Snapshot | null {
+    const dead = frame.t - this.heardAt >= SUSTAINED_MS;
+    if (frame.db >= NO_SIGNAL_DB) {
+      // A muted microphone gives zeros, and in the window they would read as a very quiet room.
+      if (dead) {
+        this.frames = [];
+        this.level = null;
+        this.burst = null;
+      }
+      this.heardAt = frame.t;
+    }
     const elapsed = frame.t - (this.frames.at(-1)?.t ?? frame.t);
     this.frames.push(frame);
     while (this.frames[0].t < frame.t - WINDOW_MS) this.frames.shift();
@@ -96,7 +107,7 @@ export class Classifier {
       backgroundDb: levels[background] + trim,
       speechEnergy,
       state: this.state,
-      silent: this.level.db < NO_SIGNAL_DB,
+      silent: this.level.db < NO_SIGNAL_DB || (dead && frame.db < NO_SIGNAL_DB),
       checking: this.burst !== null,
       spikesRejected: this.rejected,
       burstAt: this.burst?.start ?? null,

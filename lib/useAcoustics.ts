@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp, type Snapshot } from "./classifier";
 import { startEngine, type Engine } from "./engine";
+import { readStored, store } from "./stored";
 
 const TRIM_KEY = "tala-mic-trim";
 const QUIET_ROOM_DB = 40;
@@ -24,7 +25,7 @@ function explain(error: unknown) {
 const inLimits = (trim: number) => clamp(Math.round(trim), -TRIM_LIMIT, TRIM_LIMIT);
 
 function storedTrim() {
-  const value = localStorage.getItem(TRIM_KEY);
+  const value = readStored(TRIM_KEY);
   return value === null ? null : inLimits(Number(value) || 0);
 }
 
@@ -98,7 +99,10 @@ export function useAcoustics(onSnapshot: (snapshot: Snapshot) => void) {
   const setTrim = (value: number) => {
     const next = inLimits(value);
     if (running.current) running.current.signal.trim = next;
-    localStorage.setItem(TRIM_KEY, String(next));
+    store(TRIM_KEY, String(next));
+    // A second tap can come before the next snapshot, and must not correct for the old value again.
+    const by = next - (trim ?? 0);
+    setSnapshot((heard) => heard && { ...heard, backgroundDb: heard.backgroundDb + by });
     setTrimState(next);
   };
 

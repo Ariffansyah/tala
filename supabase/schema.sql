@@ -21,6 +21,72 @@ create unique index if not exists room_readings_one_per_zone_minute
 create index if not exists room_readings_room_time
   on public.room_readings (room_code, created_at);
 
+-- The phone that listens in each zone. While it does, no other phone can report for that zone.
+create table if not exists public.room_phones (
+  room_code  text not null references public.rooms (code) on delete cascade,
+  zone_id    text not null,
+  phone_hash text not null check (length(phone_hash) = 64),
+  set_up     boolean not null,
+  seen_at    timestamptz not null default now(),
+  primary key (room_code, zone_id)
+);
+
+-- Requests per network. The network address is stored as a hash.
+create table if not exists public.request_counts (
+  caller   text primary key check (length(caller) = 64),
+  count    integer not null default 1,
+  reset_at timestamptz not null default now() + interval '10 minutes'
+);
+
+create or replace function public.count_request(p_caller text)
+returns integer
+language sql
+set search_path = ''
+as $$
+  delete from public.request_counts where reset_at < now();
+  insert into public.request_counts as kept (caller) values (p_caller)
+  on conflict (caller) do update set count = kept.count + 1
+  returning count;
+$$;
+
+-- A phone loses its zone after 7 seconds without a reading, which is when the map drops it too.
+-- A phone the owner set up shows the hash of the owner key, and takes the zone from one that cannot.
+create or replace function public.hold_zone(
+  p_room_code text,
+  p_zone_id text,
+  p_phone_hash text,
+  p_pass text
+)
+returns text
+language sql
+set search_path = ''
+as $$
+  with room as (
+    select r.code, coalesce(r.owner_hash = p_pass, false) as set_up
+    from public.rooms r
+    where r.code = p_room_code
+      and r.plan -> 'zones' @> jsonb_build_array(jsonb_build_object('id', p_zone_id))
+  ), held as (
+    insert into public.room_phones as kept (room_code, zone_id, phone_hash, set_up)
+    select room.code, p_zone_id, p_phone_hash, room.set_up from room
+    on conflict (room_code, zone_id) do update
+      set phone_hash = excluded.phone_hash, set_up = excluded.set_up, seen_at = now()
+      where kept.seen_at < now() - interval '7 seconds'
+         or (kept.phone_hash = excluded.phone_hash and kept.seen_at < now() - interval '1 second')
+         or (excluded.set_up and not kept.set_up)
+    returning 1
+  )
+  select case
+    when exists (select 1 from held) then 'held'
+    when not exists (select 1 from room) then 'missing'
+    when exists (
+      select 1 from public.room_phones p
+      where p.room_code = p_room_code and p.zone_id = p_zone_id and p.phone_hash = p_phone_hash
+    ) then 'early'
+    else 'taken'
+  end;
+$$;
+
 create or replace function public.room_week(
   p_room_code text,
   p_time_zone text,
@@ -51,9 +117,33 @@ $$;
 
 alter table public.rooms enable row level security;
 alter table public.room_readings enable row level security;
+alter table public.room_phones enable row level security;
+alter table public.request_counts enable row level security;
 
-revoke all on table public.rooms, public.room_readings from anon, authenticated;
-revoke all on function public.room_week(text, text, real, real) from public, anon, authenticated;
+revoke all on table public.rooms, public.room_readings, public.room_phones, public.request_counts
+  from anon, authenticated;
+revoke all on function
+  public.room_week(text, text, real, real),
+  public.hold_zone(text, text, text, text),
+  public.count_request(text)
+  from public, anon, authenticated;
 
-grant select, insert, update, delete on table public.rooms, public.room_readings to service_role;
-grant execute on function public.room_week(text, text, real, real) to service_role;
+grant select, insert, update, delete
+  on table public.rooms, public.room_readings, public.room_phones, public.request_counts
+  to service_role;
+grant execute on function
+  public.room_week(text, text, real, real),
+  public.hold_zone(text, text, text, text),
+  public.count_request(text)
+  to service_role;
+
+-- Browsers may listen to a room and share a seat in it. Everything else in a room comes from the server.
+drop policy if exists "Tala rooms can be heard" on realtime.messages;
+create policy "Tala rooms can be heard" on realtime.messages
+  for select to anon
+  using (realtime.topic() like 'tala:%');
+
+drop policy if exists "Tala seats can be shared" on realtime.messages;
+create policy "Tala seats can be shared" on realtime.messages
+  for insert to anon
+  with check (realtime.topic() like 'tala:%' and extension = 'presence');

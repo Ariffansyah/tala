@@ -191,6 +191,19 @@ test("a dead microphone is reported as silent whatever its setting", () => {
   assert.equal(signal.latest?.silent, false);
 });
 
+test("muting a microphone never reads as a quiet table", () => {
+  const classifier = new Classifier();
+  const talk = (at: number) => (at % 4000 < 1400 ? CHATTER : PAUSE);
+  run(classifier, 0, 30_000, talk);
+  const muted = run(classifier, 30_000, 30_000, () => ({ db: 0, bandDb: 0 }));
+  const again = run(classifier, 60_000, 20_000, talk);
+  assert.ok([...muted, ...again].every((s) => s.silent || s.dbLevel >= PAUSE.db));
+  assert.ok(muted.slice(60).every((s) => s.silent));
+  assert.ok(again.every((s) => !s.silent && s.backgroundDb >= PAUSE.db));
+  const gated = (at: number) => (at % 1000 < 50 ? CHATTER : { db: 0, bandDb: 0 });
+  assert.ok(run(new Classifier(), 0, 20_000, gated).slice(20).every((s) => s.silent));
+});
+
 test("loudness follows the A curve and the voice band ignores the rest", () => {
   const dB = (power: number) => Math.round(10 * Math.log10(power) * 10) / 10;
   assert.deepEqual([100, 1000, 10_000].map((hz) => dB(aWeight(hz))), [-19.1, 0, -2.5]);
@@ -288,8 +301,9 @@ test("a new zone finds free space and a free id", () => {
   assert.ok(space === null || canPlace(space, DEFAULT_PLAN.zones));
   assert.ok(findSpace([]));
   assert.equal(findSpace([{ x: 0, y: 0, w: ROOM_WIDTH, h: ROOM_HEIGHT }]), null);
-  assert.equal(newZoneId("Lounge", DEFAULT_PLAN.zones), "lounge-2");
-  assert.equal(newZoneId("図書館", []), "zone");
+  const [zone] = DEFAULT_PLAN.zones;
+  assert.ok(parsePlan({ zones: [{ ...zone, id: newZoneId() }] }));
+  assert.notEqual(newZoneId(), newZoneId());
 });
 
 test("the best spot fits what the person needs and does not flicker", () => {
@@ -454,7 +468,7 @@ test("focus rounds switch the house rules and hand them back at the end", () => 
 
 test("nudges and seats from other devices are checked against the plan", () => {
   assert.deepEqual(parseNudge({ timestamp: 1 }, DEFAULT_PLAN), {});
-  assert.deepEqual(parseNudge(null, DEFAULT_PLAN), {});
+  assert.equal(parseNudge(null, DEFAULT_PLAN), null);
   assert.deepEqual(parseNudge({ zoneId: "lounge", more: 1 }, DEFAULT_PLAN), { zoneId: "lounge" });
   assert.equal(parseNudge({ zoneId: "roof" }, DEFAULT_PLAN), null);
   const presence = {
@@ -598,9 +612,20 @@ test("the front desk hears about a phone that stopped, not about a walk or a liv
   );
 });
 
+test("a round that crosses midnight counts on both days", () => {
+  const midnight = new Date(2026, 0, 30).getTime();
+  const round = { zone: "Pod", room: "lab", minutes: 50, quiet: 25, measured: 50 };
+  const endedAt = midnight + 20 * MINUTE_MS;
+  const { days, minutes, today } = studyWeek([{ ...round, endedAt }], midnight + 60 * MINUTE_MS);
+  assert.deepEqual(days.slice(-2).map((day) => [day.minutes, day.quiet]), [[30, 15], [20, 10]]);
+  assert.deepEqual([minutes, today], [50, 20]);
+  const aWeekAgo = new Date(2026, 0, 24).getTime() + 20 * MINUTE_MS;
+  assert.equal(studyWeek([{ ...round, endedAt: aWeekAgo }], midnight).minutes, 20);
+});
+
 test("the study log counts the last seven days and survives junk", () => {
   const day = 24 * 60 * MINUTE_MS;
-  const now = 30 * day;
+  const now = new Date(2026, 0, 30, 12).getTime();
   const entry = (daysAgo: number, quiet: number, measured: number) => ({
     zone: "Stacks",
     endedAt: now - daysAgo * day,
@@ -738,6 +763,15 @@ test("a room keeps its own size and interior, and junk is refused", () => {
   ])
     assert.equal(parsePlan({ ...DEFAULT_PLAN, items: [item] }), null, JSON.stringify(item));
   assert.equal(parsePlan({ ...DEFAULT_PLAN, items: Array(MAX_ITEMS + 1).fill(corner) }), null);
+});
+
+test("names hold only text the database can store, and an id never clashes with an object", () => {
+  const [zone] = DEFAULT_PLAN.zones;
+  const nameOf = (name: string) => parsePlan({ zones: [{ ...zone, name }] })?.zones[0].name;
+  assert.equal(nameOf("Booth \ud83d"), "Booth");
+  assert.equal(nameOf("A.\u0000\nB 📚"), "A. B 📚");
+  assert.equal(nameOf("\u0000"), undefined);
+  assert.equal(parsePlan({ zones: [{ ...zone, id: "constructor" }] }), null);
 });
 
 test("the largest allowed plan fits the 8000 characters the database takes", () => {

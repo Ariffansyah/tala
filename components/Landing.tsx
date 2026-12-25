@@ -44,7 +44,7 @@ const ROLES = [
 ] as const;
 
 export function Landing() {
-  const [message, setMessage] = useState<Reading | null>(null);
+  const [composed, setComposed] = useState<{ reading: Reading; listening: boolean } | null>(null);
   const composedAt = useRef(-Infinity);
   const mic = useAcoustics(() => {});
   const listening = mic.status === "live";
@@ -56,8 +56,9 @@ export function Landing() {
   useEffect(() => {
     if (!heard || performance.now() - composedAt.current < EMIT_MS) return;
     composedAt.current = performance.now();
-    setMessage(readingFrom(HERE, heard));
-  }, [heard]);
+    setComposed({ reading: readingFrom(HERE, heard), listening });
+  }, [heard, listening]);
+  const message = composed?.listening === listening ? composed.reading : null;
 
   const guide =
     mic.problem ??

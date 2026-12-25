@@ -18,19 +18,23 @@ async function fetchHistory(code: string, signal: AbortSignal): Promise<History>
 export function useHistory(code: string, saved: number) {
   const [history, setHistory] = useState<History | null>(null);
   const [failed, setFailed] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(0);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const request = new AbortController();
     const load = async () => {
+      const startedAt = Date.now();
       try {
         const next = await fetchHistory(code, request.signal);
         if (request.signal.aborted) return;
         setHistory(next);
         setFailed(false);
       } catch {
-        if (!request.signal.aborted) setFailed(true);
+        if (request.signal.aborted) return;
+        setFailed(true);
       }
+      setCheckedAt(startedAt);
     };
     void load();
     const timer = setInterval(load, MINUTE_MS);
@@ -40,5 +44,5 @@ export function useHistory(code: string, saved: number) {
     };
   }, [code, saved, attempt]);
 
-  return { history, failed, retry: () => setAttempt((count) => count + 1) };
+  return { history, failed, checkedAt, retry: () => setAttempt((count) => count + 1) };
 }

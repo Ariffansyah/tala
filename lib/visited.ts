@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { isRoomCode } from "./readings";
-import { store, useStored } from "./stored";
+import { readStored, store, useStored } from "./stored";
 
 const KEY = "tala-rooms";
 export const MAX_ROOMS = 6;
@@ -15,7 +15,7 @@ function parse(value: string | null): string[] {
 }
 
 const without = (code: string) =>
-  parse(localStorage.getItem(KEY)).filter((visited) => visited !== code);
+  parse(readStored(KEY)).filter((visited) => visited !== code);
 
 export const rememberRoom = (code: string) =>
   store(KEY, JSON.stringify([code, ...without(code)].slice(0, MAX_ROOMS)));

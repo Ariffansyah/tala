@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
   fitItems,
   isOpening,
@@ -15,6 +15,7 @@ import {
 import {
   findSpace,
   findZone,
+  LENGTH_LIMITS,
   MAX_ZONE_NAME,
   itemsOf,
   MAX_ZONES,
@@ -40,15 +41,24 @@ import { Lead } from "./Lead";
 import { isUpright, PlanSheet, planShape, SHEET_MARGIN } from "./PlanSheet";
 import { Segments } from "./Segments";
 
-type Shift = (across: number, down: number, change: Change) => void;
+/** Says whether the piece moved. */
+type Shift = (across: number, down: number, change: Change) => boolean;
 
-type Drag = { shift: Shift; change: Change; x: number; y: number };
+type Drag = { shift: Shift; change: Change; x: number; y: number; pointerId: number };
 
 type View = "zones" | "room";
 
 const VIEWS: Record<View, string> = { zones: "Zones", room: "Room and furniture" };
 
+export const DISCARD = "Your changes to the plan are not saved. Discard them?";
+
 const EASY_TO_GRAB = 1.4;
+// Enough half-metre steps to cross the longest room.
+const MOST_STEPS = LENGTH_LIMITS[1] * 2;
+
+const layoutOf = (plan: Plan) => JSON.stringify([plan.zones, sizeOf(plan), itemsOf(plan)]);
+
+const samePlace = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 function grabArea({ x, y, w, h }: Rect): Rect {
   const width = Math.max(w, EASY_TO_GRAB);
@@ -84,15 +94,23 @@ function Handle(props: HandleProps) {
       <button
         type="button"
         aria-pressed={selected}
-        className={`zone-button size-full cursor-move touch-none flex-col items-start p-1 sm:p-2 ${side}`}
-        onPointerDown={(event) => onGrab(event, "move")}
+        className={`zone-button size-full cursor-move flex-col items-start p-1 sm:p-2 ${
+          selected ? "touch-none" : ""
+        } ${side}`}
+        onPointerDown={(event) => {
+          // A finger on a zone that is not selected scrolls the page.
+          if (selected || event.pointerType !== "touch") onGrab(event, "move");
+        }}
         onClick={onSelect}
         onKeyDown={(event) => {
           const arrow = ARROWS[event.key];
           if (!arrow) return;
           event.preventDefault();
           onSelect();
-          onShift(arrow[0] * step, arrow[1] * step, event.shiftKey ? "size" : "move");
+          const kind = event.shiftKey ? "size" : "move";
+          // When the next step is taken, go on to the first free place behind it.
+          for (let by = step; by <= MOST_STEPS * step; by += step)
+            if (onShift(arrow[0] * by, arrow[1] * by, kind)) break;
         }}
       >
         <span
@@ -124,11 +142,12 @@ function Handle(props: HandleProps) {
 
 type Props = {
   plan: Plan;
+  unsavedRef: RefObject<boolean>;
   onSave: (plan: Plan) => Promise<string | null>;
   onClose: () => void;
 };
 
-export function PlanEditor({ plan, onSave, onClose }: Props) {
+export function PlanEditor({ plan, unsavedRef, onSave, onClose }: Props) {
   const [zones, setZones] = useState<Zone[]>(plan.zones);
   const [size, setSize] = useState<Size>(sizeOf(plan));
   const [items, setItems] = useState<readonly Item[]>(itemsOf(plan));
@@ -139,7 +158,40 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const resized = useRef<{ from: Size; items: readonly Item[]; fitted: readonly Item[] } | null>(null);
+  const [opened, setOpened] = useState(() => layoutOf(plan));
   const zone = findZone({ zones }, selected);
+  const changed = layoutOf({ zones, size, items: [...items] }) !== opened;
+
+  useEffect(() => {
+    unsavedRef.current = changed;
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (unsavedRef.current) event.preventDefault();
+    };
+    const onLink = (event: MouseEvent) => {
+      const link = event.target instanceof Element && event.target.closest("a");
+      if (!link || link.target || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      unsavedRef.current = !confirm(DISCARD);
+      if (!unsavedRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onBack = (event: Event & { navigationType?: string }) => {
+      if (event.navigationType !== "traverse" || !event.cancelable) return;
+      if (!confirm(DISCARD)) event.preventDefault();
+    };
+    const { navigation } = window as { navigation?: EventTarget };
+    addEventListener("beforeunload", warn);
+    addEventListener("click", onLink, true);
+    navigation?.addEventListener("navigate", onBack);
+    return () => {
+      unsavedRef.current = false;
+      removeEventListener("beforeunload", warn);
+      removeEventListener("click", onLink, true);
+      navigation?.removeEventListener("navigate", onBack);
+    };
+  }, [unsavedRef, changed]);
 
   const update = (id: string, change: Partial<Zone>) =>
     setZones((current) => current.map((z) => (z.id === id ? { ...z, ...change } : z)));
@@ -149,6 +201,7 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
     const by = [Math.round(across), Math.round(down)] as const;
     const next = shiftZone(from, others, ...by, change, isUpright(), size);
     if (next) update(from.id, { x: next.x, y: next.y, w: next.w, h: next.h });
+    return next !== null && !samePlace(next, from);
   };
 
   const othersThan = (index: number) => items.filter((_, other) => other !== index);
@@ -156,28 +209,31 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
   const change = (index: number, next: Item) =>
     setItems(settle(items.with(index, next), size));
 
-  const shiftItemFrom = (index: number): Shift => (across, down, kind) =>
-    change(
-      index,
-      shiftItem(items[index], othersThan(index), across, down, kind, isUpright(), size)
-    );
+  const shiftItemFrom = (index: number): Shift => (across, down, kind) => {
+    const from = items[index];
+    const next = shiftItem(from, othersThan(index), across, down, kind, isUpright(), size);
+    change(index, next);
+    return !samePlace(next, from);
+  };
 
   const grab = (event: React.PointerEvent, shift: Shift, kind: Change) => {
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { shift, change: kind, x: event.clientX, y: event.clientY };
+    if (event.button !== 0 || drag.current) return;
+    const { pointerId, clientX: x, clientY: y } = event;
+    event.currentTarget.setPointerCapture(pointerId);
+    drag.current = { shift, change: kind, x, y, pointerId };
   };
 
   const pull = (event: React.PointerEvent) => {
     const held = drag.current;
     const box = frame.current?.getBoundingClientRect();
-    if (!held || !box) return;
+    if (!held || !box || held.pointerId !== event.pointerId) return;
     const unit = box.width / ((isUpright() ? size.h : size.w) + SHEET_MARGIN * 2);
     held.shift((event.clientX - held.x) / unit, (event.clientY - held.y) / unit, held.change);
   };
 
-  const release = () => {
-    drag.current = null;
+  const release = (event: React.PointerEvent) => {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
 
   const resize = (next: Size) => {
@@ -187,7 +243,11 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       return;
     }
     setProblem(null);
-    setItems(fitItems(items, size, next));
+    // One drag of the slider gives many sizes. Each starts from the same pieces, so going back restores them.
+    const first = resized.current?.fitted === items ? resized.current : { from: size, items };
+    const fitted = fitItems(first.items, first.from, next);
+    resized.current = { ...first, fitted };
+    setItems(fitted);
     setSize(next);
   };
 
@@ -208,9 +268,8 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       setProblem("There is no space left. Make a zone smaller first.");
       return;
     }
-    const name = "New zone";
-    const id = newZoneId(name, zones);
-    setZones([...zones, { ...space, id, name, use: "quiet", seating: "tables" }]);
+    const id = newZoneId();
+    setZones([...zones, { ...space, id, name: "New zone", use: "quiet", seating: "tables" }]);
     setSelected(id);
     setProblem(null);
   };
@@ -230,6 +289,11 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       setProblem("Every zone needs a name.");
       return;
     }
+    if (layoutOf(plan) !== opened) {
+      setOpened(layoutOf(plan));
+      setProblem("Someone else changed this plan while you edited it. Save again to replace it with yours.");
+      return;
+    }
     setBusy(true);
     const failure = await onSave({
       ...plan,
@@ -238,16 +302,23 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       zones: zones.map((z) => ({ ...z, name: z.name.trim() })),
     });
     setBusy(false);
-    if (failure) setProblem(failure);
-    else onClose();
+    if (failure) return setProblem(failure);
+    unsavedRef.current = false;
+    onClose();
   };
 
   return (
-    <div className="room-grid" style={planShape(size)}>
+    <div
+      className="room-grid"
+      style={planShape(size)}
+      inert={busy}
+      onPointerDownCapture={() => setProblem(null)}
+    >
       <div className="plan-fit">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 lg:flex-nowrap">
           <div>
             <Lead as="h1" title="Match the plan to your room.">
+              <span className="hidden pointer-coarse:inline">Tap a piece to select it. </span>
               Drag to move. Drag the corner to resize.{" "}
               <span className="pointer-coarse:hidden">
                 Arrow keys move what is selected. Hold Shift to resize.
@@ -268,7 +339,11 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
             </button>
           </div>
         </div>
-        <p className="mt-3 min-h-6 font-bold" role="alert">
+        {/* On a phone the controls are far below the plan, so there it stays at the edge of the screen. */}
+        <p
+          role="alert"
+          className="note mood-murmur mt-3 max-lg:fixed max-lg:inset-x-4 max-lg:bottom-4 max-lg:z-10 max-lg:empty:hidden lg:min-h-6 lg:bg-transparent lg:p-0"
+        >
           {problem}
         </p>
         <div className="mb-4 max-w-md">
@@ -400,6 +475,7 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
                   type="button"
                   className="btn"
                   onClick={() => {
+                    if (changed && !confirm(DISCARD)) return;
                     setZones(template.plan.zones);
                     setSize(sizeOf(template.plan));
                     setItems(itemsOf(template.plan));
@@ -415,8 +491,9 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
                 type="button"
                 className="btn"
                 onClick={() => {
+                  if (changed && !confirm(DISCARD)) return;
                   setZones([]);
-                  setItems(items.filter(isOpening));
+                  setItems(settle(items.filter(isOpening), size));
                   setPicked(null);
                   setSelected(null);
                 }}

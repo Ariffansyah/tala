@@ -174,19 +174,8 @@ export function findSpace(zones: readonly Rect[], size: Size = DEFAULT_SIZE): Re
   return null;
 }
 
-export function newZoneId(name: string, taken: readonly Zone[]) {
-  const base =
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 20) || "zone";
-  const ids = new Set(taken.map((zone) => zone.id));
-  if (!ids.has(base)) return base;
-  let suffix = 2;
-  while (ids.has(`${base}-${suffix}`)) suffix += 1;
-  return `${base}-${suffix}`;
-}
+/** Never used before, or the new zone would inherit the readings and printed codes of a removed one. */
+export const newZoneId = () => `zone-${Math.random().toString(36).slice(2, 10)}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -197,11 +186,17 @@ const isUse = (value: unknown): value is ZoneUse =>
 const isSeating = (value: unknown): value is Seating =>
   typeof value === "string" && Object.hasOwn(SEATING_LABEL, value);
 
+// Postgres refuses to store half an emoji and some control characters.
+const cleanText = (value: unknown) =>
+  typeof value === "string" ? value.replace(/[\s\p{Cc}\p{Cs}]+/gu, " ").trim() : "";
+
 function parseZone(value: unknown): Zone | null {
   if (!isRecord(value)) return null;
   const { id, use, seating, x, y, w, h } = value;
-  const name = typeof value.name === "string" ? value.name.trim() : "";
+  const name = cleanText(value.name);
   if (typeof id !== "string" || id.length > 24 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) return null;
+  // Zones are looked up by id in plain objects, where "constructor" is always found.
+  if (id in {}) return null;
   if (name.length === 0 || name.length > MAX_ZONE_NAME) return null;
   if (!isUse(use) || !isSeating(seating)) return null;
   if (![x, y, w, h].every(Number.isInteger)) return null;
@@ -240,7 +235,7 @@ export function parseRounds(value: unknown): Rounds | null {
 }
 
 function parseNotice(value: unknown) {
-  const notice = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  const notice = cleanText(value);
   return notice.length > 0 && notice.length <= MAX_NOTICE ? notice : null;
 }
 
