@@ -78,6 +78,8 @@ Browsers only open a microphone on `https` or `localhost`, so a phone cannot lis
 - Import the project in Vercel, add the same variables, and deploy. Redeploy after changing them.
 - For one afternoon, run `pnpm build && pnpm start` and point a tunnel at it, for example `cloudflared tunnel --url http://localhost:3000`. The address is new each time.
 
+Supabase pauses a free project after about a week without traffic. To keep it awake, have a scheduler such as [cron-job.org](https://cron-job.org) open `https://your-address/api/ping` once a day. It answers `{"ok":true}`, or an error status when the database does not answer.
+
 The build downloads the title font from Google Fonts, so build with an internet connection. Visitors get the font from your own site.
 
 Open Tala on that address and the QR codes for phones appear.
