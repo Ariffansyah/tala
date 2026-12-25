@@ -1,9 +1,9 @@
 import { hourLabel, minutesText } from "@/lib/clock";
 import { usualSpot, type History } from "@/lib/history";
 import { findZone, SEATING_LABEL, type Plan, type Seating, type Zone } from "@/lib/plan";
-import { TONE } from "@/lib/tone";
 import { liveCount, RANK, type Intent, type ZoneReadings } from "@/lib/readings";
 import { minutesSince } from "./FloorPlan";
+import { Lead } from "./Lead";
 import { stillness } from "./ZonePanel";
 
 type Props = {
@@ -14,6 +14,7 @@ type Props = {
   intent: Intent;
   seating: Seating | null;
   best: Zone | undefined;
+  allFull: boolean;
   seat: string | null;
   history: History | null;
   now: number;
@@ -23,99 +24,78 @@ function compose(props: Props) {
   const { plan, readings, earlier, settled, intent, seating, best, seat, history, now } = props;
   const hour = new Date(now).getHours();
   const usual = history && now > 0 ? usualSpot(plan, history.week, hour) : null;
-  if (liveCount(plan, readings) + liveCount(plan, earlier) === 0)
-    return settled
-      ? usual && intent === "focus"
-        ? {
-            lead: `Usually quietest around ${hourLabel(hour)}`,
-            title: usual.zone.name,
-            detail: `Near ${Math.round(usual.avgDb)} dB on past days. Nobody is listening right now.`,
-          }
-        : {
-            lead: "Nobody is listening yet.",
-            title: "Pick a zone to start.",
-            detail: "Tap the zone you are in and choose Listen from here.",
-          }
-      : {
-          lead: "One moment.",
-          title: "Finding the sensors.",
-          detail: "Each one reports every two seconds.",
-        };
+  if (liveCount(plan, readings) + liveCount(plan, earlier) === 0) {
+    if (!settled)
+      return { title: "Looking for phones.", detail: "Each one reports every two seconds." };
+    if (usual && intent === "focus")
+      return {
+        title: usual.zone.name,
+        detail: `is usually the quietest around ${hourLabel(hour)}, near ${Math.round(usual.avgDb)} dB. Nobody is listening right now.`,
+      };
+    return {
+      title: "Nobody is listening yet.",
+      detail: "Tap the spot you are in on the map, then choose Listen from here.",
+    };
+  }
 
   const chair = findZone(plan, seat);
   const here = chair && readings[chair.id];
   const there = best && readings[best.id];
   const before = best && earlier[best.id];
   if (chair && here) {
-    if (here.state === "Quiet" || (chair.use === "group" && intent === "talk"))
+    if (here.state === "Quiet" || chair.use === "group")
       return {
-        lead: `You’re at ${chair.name}.`,
-        title: here.state === "Quiet" ? "It’s quiet." : "Talking is fine.",
-        detail: `${stillness(here, history, now)}.`,
+        title: here.state === "Quiet" ? "It’s quiet at your seat." : "Talking is fine here.",
+        detail: `${chair.name}. ${stillness(here, history, now)}.`,
       };
     if (best && there && RANK[there.state] < RANK[here.state])
       return {
-        lead: `${chair.name} is getting loud.`,
         title: `Try ${best.name}.`,
-        detail: `${stillness(there, history, now)} over there.`,
+        detail: `${chair.name} is getting loud. Over there: ${stillness(there, history, now).toLowerCase()}, ${Math.round(there.dbLevel)} dB.`,
       };
     return {
-      lead: `${chair.name} is getting loud.`,
       title: "Nowhere is quieter.",
-      detail: "The focus mask can cover some of it.",
+      detail: `${chair.name} is getting loud. The focus mask can cover some of it.`,
     };
   }
 
   if (!best && seating)
     return {
-      lead: `${SEATING_LABEL[seating]} in this room`,
       title: "None where you can talk.",
-      detail: "Choose any seat to see the other places.",
+      detail: `${SEATING_LABEL[seating]} here are for quiet work. Choose any seat to see other places.`,
     };
   if (!best)
     return {
-      lead: "No place to talk.",
-      title: "Every zone here is for quiet work.",
-      detail: "Step outside for a call.",
+      title: "No place to talk.",
+      detail: "Every spot here is for quiet work. Step outside for a call.",
     };
+  const lead = props.allFull
+    ? "is the calmest, but people say every spot is full."
+    : intent === "talk"
+      ? "is the best place to talk."
+      : "is the best seat right now.";
   return {
-    lead:
-      intent === "talk"
-        ? "Best place to talk"
-        : seating && !there && !before
-          ? `${SEATING_LABEL[seating]} in this room`
-          : "Best spot right now",
     title: best.name,
     detail: there
-      ? `${stillness(there, history, now)}, around ${Math.round(there.dbLevel)} dB.`
+      ? `${lead} ${stillness(there, history, now)}, ${Math.round(there.dbLevel)} dB.`
       : before
-        ? `${before.state} when measured ${minutesText(minutesSince(before.timestamp, now))} ago, around ${Math.round(before.dbLevel)} dB.`
-        : "Nobody is listening there, so check before you sit.",
+        ? `${lead} ${before.state} ${minutesText(minutesSince(before.timestamp, now))} ago, ${Math.round(before.dbLevel)} dB.`
+        : "fits, but nobody is listening there. Check before you sit.",
   };
 }
 
-function toneOf({ plan, readings, intent, best, seat }: Props) {
-  const zone = findZone(plan, seat && readings[seat] ? seat : (best?.id ?? null));
-  const state = zone && readings[zone.id]?.state;
-  if (!state) return "brand";
-  return TONE[zone.use === "group" && intent === "talk" ? "Quiet" : state];
-}
-
 export function Answer({ children, ...props }: Props & { children: React.ReactNode }) {
-  const { lead, title, detail } = compose(props);
+  const { title, detail } = compose(props);
   return (
-    <div
-      className={`answer flex flex-wrap items-end justify-between gap-x-5 gap-y-4 p-4 sm:gap-y-5 sm:rounded-lg sm:p-6 short:p-3 ${toneOf(props)}`}
-    >
-      <div>
-        <h1
-          aria-live="polite"
-          className="text-4xl leading-[1.02] title sm:text-5xl short:text-3xl"
+    <div className="grid gap-4 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-8 short:grid">
+      <div aria-live="polite" className="lg:max-w-[34rem]">
+        <Lead
+          as="h1"
+          title={title}
+          className="text-[1.625rem] leading-[1.25]! sm:text-3xl short:text-xl"
         >
-          <span className="block text-muted max-sm:text-xl max-sm:leading-tight">{lead}</span>
-          {title}
-        </h1>
-        <p className="mt-1.5 text-muted sm:mt-3 sm:text-lg">{detail}</p>
+          {detail}
+        </Lead>
       </div>
       {children}
     </div>

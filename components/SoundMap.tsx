@@ -1,140 +1,88 @@
 "use client";
 
 import { useRef } from "react";
-import { bandsFor } from "@/lib/bands";
-import { ContourMap, type Matrix } from "@/lib/contours";
-import { sizeOf, type Plan, type Size } from "@/lib/plan";
+import { drawPaper } from "@/lib/paper";
+import { sizeOf, turn, type Plan } from "@/lib/plan";
+import type { Reading } from "@/lib/readings";
 import type { Signal } from "@/lib/signal";
-import { Terrain, type LevelOf } from "@/lib/terrain";
-import { readPalette, type Palette } from "@/lib/theme";
+import { HEAT, rippleAt, riseOf } from "@/lib/stack";
+import { heardLevel, Terrain } from "@/lib/terrain";
+import { useDark } from "@/lib/theme";
 import { useCanvas } from "@/lib/useCanvas";
 import { isUpright, SHEET_MARGIN } from "./PlanSheet";
 
-const EASE_MS = 700;
-const LIVELY_AT = 0.3;
-const RING_UNITS = 3.4;
-
-const RING_MS = 1100;
-const EARLIER_DASH = [5, 4];
+const EASE_MS = 600;
+const RIPPLE_UNITS = 4;
+const RIPPLE_MS = 1300;
+const STILL_AT = 40;
 
 export type SignalOf = (zoneId: string) => Signal | undefined;
 
-export function ringAges(signal: Signal | undefined, now: number) {
+export function rippleAges(signal: Signal | undefined, now: number) {
   if (!signal) return [];
   return signal.bursts
-    .map((at) => (now - at) / RING_MS)
+    .map((at) => (now - at) / RIPPLE_MS)
     .filter((age) => age >= 0 && age < 1);
 }
 
-type Props = { plan: Plan; levelOf: LevelOf; earlierLevelOf?: LevelOf; signalOf: SignalOf };
+export type Heard = Pick<Reading, "speechEnergy" | "state"> & { past?: boolean };
 
-const nothing: LevelOf = () => 0;
+type Props = { plan: Plan; heardAt: (zoneId: string) => Heard | undefined; signalOf: SignalOf };
 
-export function SoundMap({ plan, levelOf, earlierLevelOf = nothing, signalOf }: Props) {
-  const tools = useRef<{
-    map: ContourMap;
-    size: Size;
-    terrain: Terrain;
-    earlier: Terrain;
-    palette: Palette | null;
-    plan: Plan | null;
-    rang: boolean;
-  } | null>(null);
+/** One paper stack per zone. A louder zone has a higher, warmer stack. */
+export function SoundMap({ plan, heardAt, signalOf }: Props) {
+  const dark = useDark();
+  const eased = useRef<{ rise: Terrain; heat: Terrain; pale: Terrain } | null>(null);
 
-  const canvas = useCanvas(({ context, width, height, now, resized, still }) => {
-    const size = sizeOf(plan);
-    tools.current ??= {
-      map: new ContourMap(size.w, size.h),
-      size,
-      terrain: new Terrain(EASE_MS),
-      earlier: new Terrain(EASE_MS),
-      palette: null,
-      plan: null,
-      rang: false,
+  const canvas = useCanvas(({ context, width, height, ratio, now, still }) => {
+    eased.current ??= {
+      rise: new Terrain(EASE_MS),
+      heat: new Terrain(EASE_MS),
+      pale: new Terrain(EASE_MS),
     };
-    const kept = tools.current;
-    if (kept.size.w !== size.w || kept.size.h !== size.h) {
-      kept.map = new ContourMap(size.w, size.h);
-      kept.size = size;
-    }
-    const { map, terrain, earlier } = kept;
-    const palette = readPalette();
+    const { rise, heat, pale } = eased.current;
+    const size = sizeOf(plan);
+    const upright = isUpright();
     const ids = plan.zones.map((zone) => zone.id);
     const moving = [
-      terrain.ease(ids, levelOf, now, still),
-      earlier.ease(ids, earlierLevelOf, now, still),
+      rise.ease(ids, (id) => riseOf(heardLevel(heardAt(id)?.speechEnergy)), now, still),
+      heat.ease(ids, (id) => HEAT[heardAt(id)?.state ?? "Quiet"], now, still),
+      pale.ease(ids, (id) => (heardAt(id)?.past ? 1 : 0), now, still),
     ].some(Boolean);
-    const lively = !still && ids.some((id) => terrain.height(id) > LIVELY_AT);
-    const rings = still
+    const zones = plan.zones.map((zone) => (upright ? turn(zone, size.w) : zone));
+    const ripples = still
       ? []
-      : plan.zones.flatMap((zone) =>
-          ringAges(signalOf(zone.id), now).map((age) => ({
-            x: zone.x + zone.w / 2,
-            y: zone.y + zone.h / 2,
-            age,
-          }))
+      : zones.flatMap(({ id, x, y, w, h }) =>
+          rippleAges(signalOf(id), now).map((age) =>
+            rippleAt(x + w / 2, y + h / 2, age, RIPPLE_UNITS)
+          )
         );
-    const changed = resized || kept.palette !== palette || kept.plan !== plan || kept.rang;
-    if (!changed && !moving && !lively && rings.length === 0) return;
-    kept.palette = palette;
-    kept.plan = plan;
-    kept.rang = rings.length > 0;
+    const across = (upright ? size.h : size.w) + SHEET_MARGIN * 2;
+    const edge = (SHEET_MARGIN * width) / across;
 
-    const upright = isUpright();
-    const roomWidth = upright ? size.h : size.w;
-    const roomHeight = upright ? size.w : size.h;
-    const scale = width / (roomWidth + SHEET_MARGIN * 2);
-    const origin = SHEET_MARGIN * scale;
-    const matrix: Matrix = upright
-      ? [0, -scale, scale, 0, origin, origin + size.w * scale]
-      : [scale, 0, 0, scale, origin, origin];
-
-    context.clearRect(0, 0, width, height);
     context.save();
     context.beginPath();
-    context.rect(origin, origin, roomWidth * scale, roomHeight * scale);
+    context.rect(edge, edge, width - edge * 2, height - edge * 2);
     context.clip();
-
-    if (ids.some((id) => earlier.height(id) > 0)) {
-      map.sample(earlier.hills(plan.zones), 0);
-      context.setLineDash(EARLIER_DASH);
-      for (const band of bandsFor(palette)) {
-        const path = map.outline(band.level, matrix);
-        if (!path) continue;
-        context.strokeStyle = band.tone;
-        context.lineWidth = 1.25;
-        context.stroke(path);
-      }
-      context.setLineDash([]);
-    }
-
-    map.sample(terrain.hills(plan.zones), still ? 0 : now / 1000);
-    for (const band of bandsFor(palette)) {
-      const path = map.outline(band.level, matrix);
-      if (!path) continue;
-      context.fillStyle = band.fill;
-      context.fill(path);
-      context.strokeStyle = band.tone;
-      context.lineWidth = band.index ? 1.75 : 0.75;
-      context.stroke(path);
-    }
-
-    const [a, b, c, d, e, f] = matrix;
-    context.strokeStyle = palette.ink;
-    context.lineWidth = 1.25;
-    for (const { x, y, age } of rings) {
-      context.globalAlpha = (1 - age) ** 1.5 * 0.8;
-      context.beginPath();
-      context.arc(
-        a * x + c * y + e,
-        b * x + d * y + f,
-        (0.4 + (1 - (1 - age) ** 3) * RING_UNITS) * scale,
-        0,
-        Math.PI * 2
-      );
-      context.stroke();
-    }
+    drawPaper(context, {
+      width,
+      height,
+      ratio,
+      dark,
+      seconds: still ? STILL_AT : now / 1000,
+      across,
+      left: -SHEET_MARGIN,
+      top: -SHEET_MARGIN,
+      ripples,
+      hills: zones.map(({ id, x, y, w, h }) => ({
+        ...{ x, y, w, h },
+        rise: rise.height(id),
+        heat: heat.height(id),
+        pale: pale.height(id),
+      })),
+    });
     context.restore();
+    return !moving && ripples.length === 0;
   });
 
   return (

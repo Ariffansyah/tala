@@ -1,26 +1,27 @@
 import Link from "next/link";
-import { SiteFooter, SiteHeader } from "./Shell";
+import { Lead } from "./Lead";
+import { BackLink, Page } from "./Shell";
 
 export function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col">
-      <SiteHeader />
-      <main className="px-4 py-16 sm:px-8 sm:py-24">
-        <h1 className="max-w-2xl text-4xl title sm:text-5xl">{title}</h1>
-        <p className="mt-5 max-w-prose text-lg text-muted">{children}</p>
-        <div className="mt-10 flex flex-wrap gap-3">
-          <Link href="/" className="btn btn-primary">
-            Go to the start page
-          </Link>
-        </div>
-      </main>
-      <SiteFooter />
-    </div>
+    <Page back={<BackLink href="/" to="Home" />}>
+      <Lead as="h1" title={title} className="sm:text-3xl">
+        {children}
+      </Lead>
+      <div className="mt-8 flex flex-wrap gap-2">
+        <Link href="/" className="btn btn-big btn-primary">
+          Go to the start page
+        </Link>
+        <Link href="/sample" className="btn btn-big">
+          See a sample room
+        </Link>
+      </div>
+    </Page>
   );
 }
 
 export const RoomsOffline = () => (
-  <Notice title="Shared rooms are not connected">
+  <Notice title="Shared rooms are not connected.">
     This server cannot reach its room database, so devices cannot meet here. If you run it, check
     the three Supabase keys, and restore the project if it was paused.
   </Notice>

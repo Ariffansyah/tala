@@ -1,5 +1,6 @@
 import { minutesText } from "@/lib/clock";
 import { trendOf, type History } from "@/lib/history";
+import { SPACE_TEXT, type Spaces } from "@/lib/people";
 import { RULE, type Zone } from "@/lib/plan";
 import type { ZoneReadings } from "@/lib/readings";
 import { MOOD } from "@/lib/tone";
@@ -10,6 +11,7 @@ type Props = {
   zones: readonly Zone[];
   readings: ZoneReadings;
   earlier: ZoneReadings;
+  spaces: Spaces;
   history: History | null;
   now: number;
   selected: string | null;
@@ -19,9 +21,9 @@ type Props = {
 };
 
 export function ZoneList(props: Props) {
-  const { zones, readings, earlier, history, now, selected, best, notesFor, onSelect } = props;
+  const { zones, readings, earlier, spaces, history, now, selected, best, notesFor } = props;
   return (
-    <ol className="border-b border-line">
+    <ol className="grid gap-1">
       {zones.map((zone) => {
         const live = readings[zone.id];
         const reading = live ?? earlier[zone.id];
@@ -31,41 +33,45 @@ export function ZoneList(props: Props) {
           : live
             ? `${reading.state} now${trend ? `, getting ${trend}` : ""}`
             : `${reading.state} ${minutesText(minutesSince(reading.timestamp, now))} ago`;
-        const notes = [...(zone.id === best ? ["Best spot"] : []), ...notesFor(zone.id)];
+        const notes = [...(zone.id === best ? ["Best seat"] : []), ...notesFor(zone.id)];
+        const left = spaces[zone.id]?.left;
         return (
-          <li key={zone.id} className="border-t border-line">
+          <li key={zone.id}>
             <button
               type="button"
               aria-pressed={zone.id === selected}
-              onClick={() => onSelect(zone.id)}
-              className="zone-row flex min-h-16 w-full items-center gap-4 px-2 py-2.5 text-left sm:px-3"
+              onClick={() => props.onSelect(zone.id)}
+              className="zone-row flex min-h-18 w-full items-center gap-4 px-2 py-2.5 text-left"
             >
-              <span className="grid w-5 shrink-0 place-items-center">
-                {reading && (
-                  <StateMark state={reading.state} className={`size-5 ${live ? "" : "opacity-60"}`} />
+              <span
+                className={`grid size-14 shrink-0 place-items-center rounded-md ${reading && live ? MOOD[reading.state] : "bg-surface text-muted"}`}
+              >
+                {reading ? (
+                  <span className="grid justify-items-center gap-1">
+                    <StateMark state={reading.state} />
+                    <span className="title text-lg leading-none tabular-nums">
+                      {Math.round(reading.dbLevel)}
+                    </span>
+                    <span className="sr-only">decibels</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="h-0.5 w-4 rounded-sm bg-edge" />
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg leading-tight font-medium">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg leading-tight font-bold">
                   {zone.name}
                   {notes.length > 0 && (
-                    <span className="rounded-sm bg-accent px-1.5 py-0.5 text-xs text-on-accent">
+                    <span className="rounded-sm bg-primary px-1.5 py-0.5 text-xs text-on-primary">
                       {notes.join(", ")}
                     </span>
                   )}
                 </span>
                 <span className="mt-0.5 block text-sm text-muted">
-                  {status}. {RULE[zone.use]}.
+                  {status}. {left ? `${SPACE_TEXT[left]}. ` : ""}
+                  {RULE[zone.use]}.
                 </span>
               </span>
-              {reading && (
-                <span
-                  className={`rounded-md px-2.5 py-1.5 title text-2xl leading-none tabular-nums ${live ? MOOD[reading.state] : "text-muted"}`}
-                >
-                  {Math.round(reading.dbLevel)}
-                  <span className="ml-1 text-sm text-muted">dB</span>
-                </span>
-              )}
             </button>
           </li>
         );

@@ -6,13 +6,14 @@ A live noise map for libraries, coding labs, and shared study rooms. Spare phone
 
 Built for Cosmo Hacks 2026, Tech for Student & Community Life.
 
-Nothing in a room is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier. The only made-up readings are the example day on the start page and the example map in the guide, and both say so.
+Nothing in a real room is simulated. Every reading comes from a microphone that is listening right now, or from an average that one saved earlier. Made-up readings appear in three places, and each says so: the sample room, the examples on the start page, and the example map in the guide.
 
 | Route | What it is for |
 | --- | --- |
 | `/` | Create or join a room, play through an example day, or let the page listen to the room you are in. That reading stays in the browser. |
+| `/sample` | A whole room with made-up readings and people. It needs no code, phone, microphone or database, and nothing you do there leaves the browser, except a question you type into Ask Tala. |
 | `/guide` | How to use Tala: read the map, find a seat, leave a phone, run a room, and fix common problems. |
-| `/room/[code]` | The live floor plan or a ranked list: best spot, last hour per zone, visit planner, focus mask, silent nudge, and quiet hours. |
+| `/room/[code]` | The live floor plan or a ranked list: best seat, seats left, study timer, study week, last hour per zone, visit planner, focus mask, silent nudge, and quiet hours. |
 | `/room/[code]/kiosk` | The room screen for a projector or an old tablet. |
 | `/room/[code]/walk` | Fill the whole map with one phone. It leads you from zone to zone and measures each for 15 seconds. |
 | `/room/[code]/desk` | The front desk, for the room's owner: floor plan, phones, focus rounds, silent hours, and a message to the room. |
@@ -21,20 +22,22 @@ Nothing in a room is simulated. Every reading comes from a microphone that is li
 
 ## What it does
 
-Colour carries meaning. The card with the best spot is aubergine while it is quiet there, bronze at a murmur, and garnet when it is loud. The floor of a zone shows its house rule: plum for no talking, pale plum for low voices, cream for group work. Gold marks the best spot and the quietest hours.
+Tala looks like cut paper. Each zone is a stack of sheets: a higher stack is a louder table, and the colour goes from teal while it is quiet, through amber at a murmur, to red when it is loud. The floor of a zone shows its house rule: blue for no talking, pale green for low voices, cream for group work. A dark label marks the best seat. `lib/paper.ts` draws the paper with WebGL, and with flat shapes where WebGL is missing.
 
 For someone looking for a seat:
 
-- The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn dashed and marked with their age, then the zone that is usually quietest at this hour.
+- The map names the best spot for quiet work, or a place to talk. When no phone is listening, it uses readings from the last 30 minutes, drawn in grey paper and marked with their age, then the zone that is usually quietest at this hour.
 - Ask Tala takes a plain sentence, such as "sit me somewhere calm for 50 minutes" or "it is too loud here", and does it: finds a seat, checks you in, starts the timer or the mask, watches a zone, or plans a visit. Anything other people would see waits for you to press a button.
 - Pick a kind of seat, such as computers or closed pods, and the best spot is chosen among those. List shows every zone in order, quietest first. Both are under Options.
 - A zone says when it is getting louder or quieter, and how loud it usually is at this hour.
 - Plan a visit takes a day and a length, and names the zones and hours that are usually quietest. It uses that weekday when it has enough readings, and every day when it does not.
-- Sit here puts a dot on the map. Dots are people who checked in and still have the page open, not a count of free chairs. A seat sends its zone and nothing else.
+- Sit here puts a dot on the map. Dots are people who checked in and still have the page open.
+- Seats left: tap Plenty, A few or Full at your seat. Everyone sees it on the map, and the best seat skips a full spot. It goes away when you leave, or after an hour.
 - Tell me when it's quiet speaks up after a loud zone has been calm for 2 minutes. Share this spot sends a friend a link that opens on that zone.
-- A 25 or 50 minute timer ends with a report of how many of those minutes were quiet at your seat. Add it to the study log to see your week.
+- The study timer runs rounds of 25 or 50 minutes with breaks. When people at your table already run one, Join them puts you on the same clock, breaks included. The timer keeps running through a reload.
+- Your study week charts the minutes of each day, how many of them were quiet, a daily goal, and where you focus best. Finished rounds are added by themselves.
 - The study view is for a phone lying beside a book: large time, the screen stays on where the browser allows it, and the whole screen changes colour when voices rise at your seat. It works upright and on its side.
-- On a phone the room has three tabs in reach of a thumb: Find, My seat, and Best times. Swipe a zone down, or press back, to close it.
+- On a phone the room has tabs in reach of a thumb: Find, My seat, Best times, and Ask. Swipe a zone down, or press back, to close it.
 - The focus mask covers voices with a deep, even, or bright sound, and rises when your zone gets loud.
 - Ask them for quiet shows a message on the phone at one table. The silent nudge goes to the whole room. Neither says who asked.
 - The start page lists the rooms you have visited, quietest first.
@@ -57,7 +60,7 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-The start page can listen without any setup. Rooms need Supabase:
+The start page and the sample room work without any setup. Real rooms need Supabase:
 
 1. Create a free Supabase project.
 2. Run `supabase/schema.sql` in the SQL editor.
@@ -66,7 +69,7 @@ The start page can listen without any setup. Rooms need Supabase:
 
 Keep the secret key out of chats and commits. It can read and change everything in the project.
 
-Ask Tala is optional. Create a key at [console.groq.com](https://console.groq.com/keys), put it in `GROQ_API_KEY`, and restart. Without a key the bar does not appear and everything else works the same.
+Ask Tala is optional. Create a key at [console.groq.com](https://console.groq.com/keys), put it in `GROQ_API_KEY`, and restart. Without a key Ask does not appear and everything else works the same.
 
 ## Put it online
 
@@ -81,8 +84,8 @@ Open Tala on that address and the QR codes for phones appear.
 
 ## Set up a room
 
-1. Create a room on the start page. That browser becomes the owner.
-2. Open the front desk, choose Edit plan, and match the plan to the real room. See below. Copy the owner link to run the room from another device.
+1. Create a room on the start page. That browser becomes the owner. Copy the owner link from the card that appears and keep it somewhere private: it is the only way to run the room from another browser, and it cannot be recovered.
+2. Open the front desk, choose Edit the plan, and match the plan to the real room. See below.
 3. At the front desk, show the code of a zone and scan it with the phone you want to leave there. Choose Listen from here and allow the microphone. Plug the phone in and leave the page open. Repeat for each zone.
 4. When the room is quiet, press The room is quiet now on each phone. Microphones differ, so this sets the quiet moment to 40 dB on every table. The phone remembers it.
 5. Open the room screen on the projector, and print the signs and the brochure.
@@ -91,7 +94,7 @@ With a single phone, open Add a phone below the map and choose Walk the room ins
 
 ## Match the plan to your room
 
-Edit plan has two views.
+The plan editor has two views.
 
 - **Zones**: up to 12 areas that people would recognise, each with a name, a house rule, and furniture that fills it by itself.
 - **Room and furniture**: the size of the room, from 10 by 8 to 36 by 24 meters, and up to 60 pieces. Doors and windows snap to the nearest wall. Closed areas are not part of the room: put one in a corner for an L shape, or use it for a storeroom. Furniture can be moved, resized, turned, and copied. Clear the automatic furniture to place every piece yourself.
@@ -114,13 +117,14 @@ Walls are straight, and pieces turn in quarter turns. Print the signs and the br
 - Only the owner link can change the floor plan, focus rounds, silent hours, and the message. The server stores a hash of its key.
 - Tables are closed to the public key. All reads and writes go through route handlers that validate input.
 - History keeps at most one average per zone per minute. A room accepts one nudge every 20 seconds, enforced in Postgres.
-- Live readings and seats go between browsers over a public broadcast channel, so a person with the code could send false ones. Receivers validate every payload.
+- Live readings and seats go between browsers over a public channel, so a person with the code could send false ones. Receivers validate every payload.
+- A seat shares its zone, the timer that runs there, and how many seats you say are left. It carries no name, and it goes when you leave or close the page.
 - A question to Ask Tala goes from the server to Groq with the seat, the zone names, their rules and their loudness. Nothing else goes with it, and Tala does not store it. Anyone with the room code can ask, so they share your Groq limits.
-- The timer, the study log, the list of visited rooms, and the microphone setting stay in the browser.
+- The study week, the daily goal, the list of visited rooms, and the microphone setting stay in the browser.
 
 ## Free tier use
 
-Each phone sends one message every 2 seconds, and every other open client receives it. Six phones and one room screen produce about 75,000 Realtime messages an hour. In December 2026 the free plan included 2 million messages a month, which is about 26 hours for a room that size, and 100 messages a second, which is six phones and about 27 other open pages. Seats add a message to every open page when someone sits down or leaves. Check the [current limits](https://supabase.com/docs/guides/realtime/limits) before running a room all day.
+Each phone sends one message every 2 seconds, and every other open client receives it. Six phones and one room screen produce about 75,000 Realtime messages an hour. In December 2026 the free plan included 2 million messages a month, which is about 26 hours for a room that size, and 100 messages a second, which is six phones and about 27 other open pages. Seats add a message to every open page when someone sits down, leaves, starts a timer, or says how many seats are left. Check the [current limits](https://supabase.com/docs/guides/realtime/limits) before running a room all day.
 
 Groq counts its limits per model, and Ask Tala tries a second model when the first runs out. In December 2026 its limits page listed 100 requests a day and 10 a minute for each of the two. Check the [current limits](https://console.groq.com/docs/rate-limits).
 

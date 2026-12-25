@@ -231,7 +231,7 @@ function parseSilentHours(value: unknown): SilentHours | null {
   return { from, to, timeZone };
 }
 
-function parseRounds(value: unknown): Rounds | null {
+export function parseRounds(value: unknown): Rounds | null {
   if (!isRecord(value)) return null;
   const { startedAt, focus, rest, count } = value;
   if (!isWhole(startedAt, 0, Number.MAX_SAFE_INTEGER)) return null;

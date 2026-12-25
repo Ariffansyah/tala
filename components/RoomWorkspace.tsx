@@ -7,10 +7,19 @@ import { hourLabel, minutesText } from "@/lib/clock";
 import { dayName, earlierReadings, visitsOn } from "@/lib/history";
 import { MASK_SOUND } from "@/lib/mask";
 import { claimFromAddress } from "@/lib/owner";
+import { groupAt, spacesNow, type Space } from "@/lib/people";
 import { findZone, SEATING_LABEL, sizeOf, type Plan, type Seating, type Zone } from "@/lib/plan";
-import { bestSpot, liveCount, loudestLevel, RANK, rankZones, type Intent } from "@/lib/readings";
+import {
+  bestSpot,
+  liveCount,
+  loudestLevel,
+  RANK,
+  rankZones,
+  SAMPLE_CODE,
+  type Intent,
+} from "@/lib/readings";
 import { periodText, rulesNow } from "@/lib/rules";
-import { heardLevel } from "@/lib/terrain";
+import { PACES, phaseAt } from "@/lib/session";
 import { useHistory } from "@/lib/useHistory";
 import { useMask } from "@/lib/useMask";
 import { useNow } from "@/lib/useNow";
@@ -18,8 +27,7 @@ import { usePhoneOrigin } from "@/lib/useOrigin";
 import { CALM_MINUTES, useQuietAlert } from "@/lib/useQuietAlert";
 import { useRoom } from "@/lib/useRoom";
 import { useSensor } from "@/lib/useSensor";
-import { useSession } from "@/lib/useSession";
-import { useStudyLog } from "@/lib/useStudyLog";
+import { useStudy, useStudyLog } from "@/lib/useStudy";
 import { rememberRoom } from "@/lib/visited";
 import { Answer } from "./Answer";
 import { Ask, type Done } from "./Ask";
@@ -29,6 +37,7 @@ import { FloorPlan, minutesSince } from "./FloorPlan";
 import { FocusMask } from "./FocusMask";
 import { Fold } from "./Fold";
 import { Nudge } from "./Nudge";
+import { OwnerCard } from "./OwnerCard";
 import { isUpright, planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { QuietHours } from "./QuietHours";
@@ -36,33 +45,21 @@ import { Seat } from "./Seat";
 import { Segments } from "./Segments";
 import { Share } from "./Share";
 import { Sheet } from "./Sheet";
-import { BackLink, SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, Page } from "./Shell";
 import { SitDown } from "./SitDown";
 import { StateMark } from "./StateMark";
-import { StudyLog } from "./StudyLog";
 import { StudyView } from "./StudyView";
+import { StudyWeek } from "./StudyWeek";
 import { TableSign } from "./TableSign";
-import { VisitPlanner } from "./VisitPlanner";
 import { ZoneList } from "./ZoneList";
 import { askForQuiet, ZonePanel } from "./ZonePanel";
-
-const INTENTS = [
-  ["focus", "Quiet seat"],
-  ["talk", "Place to talk"],
-] as const;
 
 const VIEWS = [
   ["map", "Map"],
   ["list", "List"],
 ] as const;
 
-const TABS = [
-  ["find", "Find"],
-  ["seat", "My seat"],
-  ["times", "Best times"],
-] as const;
-
-type Tab = (typeof TABS)[number][0];
+type Tab = "find" | "seat" | "times" | "ask";
 
 const withSeating = (plan: Plan, kind: Seating | null): Plan =>
   kind ? { ...plan, zones: plan.zones.filter((zone) => zone.seating === kind) } : plan;
@@ -70,6 +67,7 @@ const withSeating = (plan: Plan, kind: Seating | null): Plan =>
 type Props = { code: string; plan: Plan; zone?: string; helper: boolean };
 
 export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper }: Props) {
+  const sample = code === SAMPLE_CODE;
   const link = useRoom(code, serverPlan);
   const sensor = useSensor(code, link.send);
   const { history, failed, retry } = useHistory(code, sensor.saved);
@@ -81,20 +79,22 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const [choosing, setChoosing] = useState(false);
   const [tab, setTab] = useState<Tab>("find");
   const [picked, setPicked] = useState<string | null>(linkedZone ?? null);
-  const [seat, setSeat] = useState<string | null>(null);
+  const [chosenSeat, setChosenSeat] = useState<string | null>();
+  const [space, setSpace] = useState<Space | null>(null);
   const [heldBest, setHeldBest] = useState<string>();
   const [signShown, setSignShown] = useState(false);
   const [studying, setStudying] = useState(false);
-  const timer = useSession(code);
+  const study = useStudy(code, serverPlan, history, history !== null || failed);
   const log = useStudyLog(code);
 
   const { plan, period } = useMemo(() => rulesNow(link.plan, now), [link.plan, now]);
   const room = { ...link, plan, period };
-  const { readings } = room;
+  const { readings, people, self } = link;
   const earlier = useMemo(
     () => earlierReadings(plan, readings, history?.recent ?? [], now),
     [plan, readings, history, now]
   );
+  const spaces = useMemo(() => spacesNow(people, now), [people, now]);
   const alert = useQuietAlert(plan, readings);
   const kinds = [...new Set(plan.zones.map((zone) => zone.seating))];
   const seating = wanted && kinds.includes(wanted) ? wanted : null;
@@ -102,7 +102,7 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const bestFor = (need: Intent, kind: Seating | null, held?: string) => {
     const fitting = withSeating(plan, kind);
     return (
-      bestSpot(fitting, readings, need, held, earlier) ??
+      bestSpot(fitting, readings, need, held, earlier, spaces) ??
       (kind && need === "focus" ? fitting.zones[0] : undefined)
     );
   };
@@ -110,20 +110,16 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   if (best?.id !== heldBest) setHeldBest(best?.id);
 
   useEffect(() => {
+    if (sample) return;
     void claimFromAddress(code);
     rememberRoom(code);
-  }, [code]);
+  }, [code, sample]);
 
   const sensorId = sensor.zoneId;
   const sensorSignal = sensor.engine?.signal;
   const signalOf = useCallback(
     (id: string) => (id === sensorId ? sensorSignal : undefined),
     [sensorId, sensorSignal]
-  );
-  const levelOf = useCallback(
-    (id: string) =>
-      heardLevel(signalOf(id)?.latest?.speechEnergy ?? readings[id]?.speechEnergy),
-    [signalOf, readings]
   );
 
   const chosen = findZone(plan, picked);
@@ -135,6 +131,22 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
     if (zoneRemoved) stopSensor();
   }, [zoneRemoved, stopSensor]);
 
+  // After a reload a running timer still knows where you sit.
+  const timing = study.session && phaseAt(study.session, now) ? study.session : null;
+  const seat = chosenSeat === undefined ? (timing?.zoneId ?? null) : chosenSeat;
+  const shared = timing?.zoneId === seat ? timing : null;
+  const { sit } = link;
+  useEffect(() => {
+    if (!seat) return sit(null);
+    const timer = shared && {
+      startedAt: shared.startedAt,
+      focus: shared.focus,
+      rest: shared.rest,
+      count: shared.count,
+    };
+    sit({ zoneId: seat, ...(space && { space }), ...(timer && { timer }) });
+  }, [sit, seat, space, shared]);
+
   const open = (next: Tab) => {
     setTab(next);
     if (!isUpright()) return;
@@ -142,10 +154,15 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
     scrollTo(0, 0);
   };
   const sitAt = (zoneId: string | null) => {
-    setSeat(zoneId);
-    room.sit(zoneId);
-    setStudying(false);
-    if (zoneId) open("seat");
+    if (zoneId !== seat) setSpace(null);
+    if (zoneId) study.move(zoneId);
+    else study.end();
+    setChosenSeat(zoneId);
+    if (!zoneId) setStudying(false);
+  };
+  const sitDown = (zoneId: string) => {
+    sitAt(zoneId);
+    open("seat");
   };
 
   const known = { ...earlier, ...readings };
@@ -163,13 +180,14 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
   const listeningElsewhere = sensorZone && chosen?.id !== sensorZone.id;
   const lastPlace = findZone(plan, sensor.lastPlace);
   const hasNotice = Boolean(alert.calmZone || listeningElsewhere || lastPlace);
-  const seatZone = findZone(plan, seat) ?? findZone(plan, timer.session?.zoneId ?? null);
+  const seatZone = findZone(plan, seat);
   const seatReading = seatZone && readings[seatZone.id];
   const bestReading = best && readings[best.id];
   const quieter =
     seatReading && bestReading && RANK[bestReading.state] < RANK[seatReading.state]
       ? best
       : undefined;
+  const groupOf = (zoneId: string) => groupAt(people, zoneId, self, now);
 
   const show = (zoneId: string) => {
     open("find");
@@ -180,14 +198,14 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
     const reading = known[zone.id];
     const age = readings[zone.id]
       ? "right now"
-      : reading && `${minutesText(minutesSince(reading.timestamp, Date.now()))} ago`;
+      : reading && `${minutesText(minutesSince(reading.timestamp, now))} ago`;
     return {
       text: zone.name,
       note: reading
         ? `${reading.state} ${age}, ${Math.round(reading.dbLevel)} dB`
         : "Nobody is listening there, so check before you sit",
       state: reading?.state,
-      press: { label: "Open", run: () => show(zone.id) },
+      press: { label: "Show it", run: () => show(zone.id) },
     };
   };
 
@@ -203,9 +221,8 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
         found = bestFor(need, kind);
         setIntent(need);
         setWanted(kind);
-        open("find");
         setPicked(null);
-        return [found ? pointAt(found) : { text: "No zone in this room fits that." }];
+        return [found ? pointAt(found) : { text: "No spot in this room fits that." }];
       }
       if (action === "mask_off") {
         mask.stop();
@@ -246,15 +263,21 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
       const named =
         step.zone === SEAT ? sitting : step.zone === BEST ? found : findZone(plan, step.zone);
       const zone = named ?? sitting ?? found;
-      if (!zone) return [{ text: "Pick a zone on the map first, so Tala knows which one you mean." }];
+      if (!zone) return [{ text: "Pick a spot on the map first, so Tala knows which one you mean." }];
+      const seatPress = { label: "My seat", run: () => open("seat") };
       if (action === "sit") {
         sitting = zone;
         sitAt(zone.id);
-        return [{ text: `You are checked in at ${zone.name}` }];
+        return [{ text: `You are checked in at ${zone.name}`, press: seatPress }];
       }
       if (action === "timer") {
-        timer.begin(zone.id, minutes);
-        return [{ text: `Timer running for ${minutesText(minutes)}`, note: zone.name }];
+        sitting = zone;
+        sitAt(zone.id);
+        const pace = PACES.find(({ focus }) => focus === minutes) ?? PACES[0];
+        study.begin(zone.id, { focus: minutes, rest: pace.rest, count: 1 });
+        return [
+          { text: `Timer running for ${minutesText(minutes)}`, note: zone.name, press: seatPress },
+        ];
       }
       if (action === "show") return [pointAt(zone)];
       if (!readings[zone.id])
@@ -295,236 +318,31 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
       zoneId === alert.watched && "Waiting for quiet",
     ].filter((note) => note !== false);
 
-  return (
-    <div className={`room-page flex min-h-dvh flex-col ${hasNotice ? "has-notice" : ""} ${helper ? "can-ask" : ""}`}>
-      <SiteHeader
-        back={<BackLink href="/" to="Home" />}
-        code={code}
-      />
-      {room.connection === "offline" && (
-        <p role="alert" className="tone-murmur px-4 py-2.5 text-sm font-medium sm:px-8">
-          The live connection dropped. Reconnecting, so the map may be out of date.
-        </p>
-      )}
-      {(period || plan.notice) && (
-        <div
-          role="status"
-          className="flex flex-wrap gap-x-6 gap-y-1 bg-accent px-4 py-2.5 text-sm text-on-accent sm:px-8"
-        >
-          {period && <p className="font-medium">{periodText(period)}</p>}
-          {plan.notice && <p>{plan.notice}</p>}
-        </div>
-      )}
+  const mapAvailable = view === "map" || unheard;
+  const tabs: [Tab, string][] = [
+    ["find", "Find"],
+    ["seat", "My seat"],
+    ["times", "Best times"],
+    ...(helper ? ([["ask", "Ask"]] as [Tab, string][]) : []),
+  ];
 
-      <main className="px-4 pt-5 pb-12 sm:px-8 sm:pt-8 sm:pb-20">
-        <div className="room-grid" data-tab={tab} style={planShape(sizeOf(plan))}>
-          <div className="plan-fit">
-            <Answer
-              plan={plan}
-              readings={readings}
-              earlier={earlier}
-              settled={room.settled}
-              intent={intent}
-              seating={seating}
-              best={best}
-              seat={seat}
-              history={history}
-              now={now}
-            >
-              {unheard && origin && (
-                <div className="hidden items-end gap-4 sm:flex">
-                  <p className="max-w-[18ch] text-right text-sm text-muted">
-                    Scan with a spare phone to add it to the room
-                  </p>
-                  <QrCode
-                    text={`${origin}/room/${code}`}
-                    label={`QR code for the room ${code}`}
-                    className="size-28"
-                  />
-                </div>
-              )}
-              {!unheard && (
-                <div className="finder">
-                  <fieldset>
-                    <legend className="sr-only">I need a</legend>
-                    <Segments
-                      name="intent"
-                      value={intent}
-                      options={INTENTS}
-                      onChange={setIntent}
-                      className="w-full"
-                    />
-                  </fieldset>
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-expanded={choosing}
-                    onClick={() => setChoosing(!choosing)}
-                  >
-                    {seating ? SEATING_LABEL[seating] : "Options"}
-                  </button>
-                  {choosing && (
-                    <div className="col-span-2 flex gap-2 *:first:flex-1 short:grid">
-                      {kinds.length > 1 && (
-                        <Choice
-                          label="Kind of seat"
-                          hideLabel
-                          value={seating ?? ""}
-                          onChange={(kind) => setWanted(kinds.find((one) => one === kind) ?? null)}
-                          options={[
-                            ["", "Any seat"],
-                            ...kinds.map((kind) => [kind, SEATING_LABEL[kind]] as const),
-                          ]}
-                        />
-                      )}
-                      <fieldset>
-                        <legend className="sr-only">Show the zones as</legend>
-                        <Segments name="view" value={view} options={VIEWS} onChange={setView} />
-                      </fieldset>
-                    </div>
-                  )}
-                </div>
-              )}
-            </Answer>
-            <div className="mt-4 sm:mt-5 short:mt-0">
-              {view === "list" && !unheard ? (
-                <ZoneList
-                  zones={rankZones(suited, readings, intent, best?.id, earlier)}
-                  history={history}
-                  {...{ readings, earlier, now, notesFor }}
-                  selected={picked}
-                  best={bestShown}
-                  onSelect={select}
-                />
-              ) : (
-                <FloorPlan
-                  plan={plan}
-                  readings={readings}
-                  earlier={earlier}
-                  now={now}
-                  seats={room.seats}
-                  levelOf={levelOf}
-                  signalOf={signalOf}
-                  selected={picked}
-                  best={bestShown}
-                  notesFor={notesFor}
-                  onSelect={select}
-                />
-              )}
-            </div>
-            <div className="folds mt-4">
-              <Fold
-                title="What the map shows"
-                note={`${liveCount(plan, readings)} of ${plan.zones.length} zones listening`}
-              >
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted">
-                  {(["Quiet", "Murmur", "Loud"] as const).map((state) => (
-                    <span key={state} className="flex items-center gap-2">
-                      <StateMark state={state} /> {state}
-                    </span>
-                  ))}
-                  <FloorKey />
-                  <span>Decibels are approximate.</span>
-                  <Link href="/guide#map" className="link inline-flex min-h-11 items-center text-ink">
-                    How to read the map
-                  </Link>
-                </div>
-              </Fold>
-              <Share code={code} />
-            </div>
-          </div>
-
-          {!seatZone && (
-            <div className="room-sit">
-              <SitDown zones={plan.zones} best={best?.id} onSit={sitAt} />
-            </div>
-          )}
-
-          <div className="room-side">
-            <Sheet label="Zone details" open={Boolean(chosen)} onClose={() => setPicked(null)}>
-              <ZonePanel
-                code={code}
-                zone={shown}
-                room={room}
-                sensor={sensor}
-                earlier={earlier[shown.id]}
-                history={history}
-                now={now}
-                seated={seat === shown.id}
-                alert={alert}
-                onSit={(sitting) => sitAt(sitting ? shown.id : null)}
-                onShowSign={() => setSignShown(true)}
-                onClose={() => setPicked(null)}
-              />
-            </Sheet>
-            {seatZone && (
-              <Seat
-                zone={seatZone}
-                reading={seatReading}
-                seated={seat === seatZone.id}
-                timer={timer}
-                history={history}
-                onLeave={() => sitAt(null)}
-                onKeep={log.add}
-                onStudy={() => setStudying(true)}
-              />
-            )}
-            <FocusMask
-              mask={mask}
-              speech={speech}
-              follows={masked?.name ?? "the room"}
-              listening={sensorId !== null}
-            />
-            {log.entries.length > 0 && (
-              <StudyLog entries={log.entries} now={now} onClear={log.clear} />
-            )}
-            <Nudge code={code} room={room} />
-          </div>
-
-          <div className="room-hours grid content-start gap-14">
-            <QuietHours
-              plan={plan}
-              history={history}
-              failed={failed}
-              onRetry={retry}
-              now={now}
-              liveDb={averageDb}
-            />
-            {history && history.week.length > 0 && now > 0 && (
-              <VisitPlanner plan={link.plan} history={history} now={now} />
-            )}
-          </div>
-        </div>
-      </main>
-      {helper && (
-        <Ask
-          code={code}
-          known={known}
-          seat={seat}
-          noisy={noisy}
-          ideas={ideas}
-          onSteps={carryOut}
-        />
-      )}
-      <SiteFooter />
-
-      <nav aria-label="Parts of this room" className="room-tabs brand">
-        {TABS.map(([name, label]) => (
+  const after = (
+    <>
+      <nav aria-label="Parts of this room" className="room-tabs">
+        {tabs.map(([name, label]) => (
           <button
             key={name}
             type="button"
             aria-current={tab === name ? "true" : undefined}
             onClick={() => open(name)}
           >
-            {name === "seat" && seat && seatReading && (
-              <StateMark state={seatReading.state} plain />
-            )}
+            {name === "seat" && seatReading && <StateMark state={seatReading.state} />}
             {label}
           </button>
         ))}
       </nav>
 
-      <div className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+var(--dock,0px))] z-30 grid max-sm:bottom-[calc(var(--tabs)+0.75rem)] max-sm:z-10 justify-items-start gap-2 text-sm font-medium *:pointer-events-auto *:flex *:items-center *:gap-3 *:rounded-lg *:border *:border-edge *:bg-paper *:p-1.5 *:pl-4 sm:inset-x-8">
+      <div className="notices">
         {alert.calmZone && (
           <div role="alert">
             {alert.calmZone.name} has been quiet for {CALM_MINUTES} minutes
@@ -564,15 +382,12 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
         <StudyView
           zone={seatZone}
           reading={seatReading}
-          timer={timer}
+          study={study}
+          group={groupOf(seatZone.id)}
           history={history}
           quieter={quieter}
-          onKeep={log.add}
           onAsk={() => askForQuiet(room, seatZone.id)}
-          onShow={(zoneId) => {
-            setStudying(false);
-            show(zoneId);
-          }}
+          onMove={sitAt}
           onClose={() => setStudying(false)}
         />
       )}
@@ -585,6 +400,260 @@ export function RoomWorkspace({ code, plan: serverPlan, zone: linkedZone, helper
           onClose={() => setSignShown(false)}
         />
       )}
-    </div>
+    </>
+  );
+
+  return (
+    <Page
+      back={<BackLink href="/" to="Home" />}
+      code={code}
+      name={sample ? "Sample room" : code}
+      state={(seatReading ?? bestReading)?.state}
+      className={`room-page ${hasNotice ? "has-notice" : ""}`}
+      after={after}
+    >
+      <div className="mb-5 grid gap-2 empty:hidden">
+        {sample && (
+          <p className="text-sm text-muted">
+            The readings and the people here are made up, so you can try everything.{" "}
+            <Link href="/#room-code" className="link -my-3 inline-block py-3 text-ink">
+              Open a real room
+            </Link>
+          </p>
+        )}
+        <OwnerCard code={code}>
+          <Link href={`/room/${code}/desk`} className="btn">
+            Front desk
+          </Link>
+        </OwnerCard>
+        {room.connection === "offline" && (
+          <p role="alert" className="note mood-murmur">
+            The live connection dropped. Reconnecting, so the map may be out of date.
+          </p>
+        )}
+        {(period || plan.notice) && (
+          <div role="status" className="note grid gap-1 bg-soft">
+            {period && <p>{periodText(period)}</p>}
+            {plan.notice && <p>{plan.notice}</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="room-grid" data-tab={tab} style={planShape(sizeOf(plan))}>
+        <div className="room-main">
+          <div className="room-find plan-fit">
+            <Answer
+              {...{ plan, readings, earlier, intent, seating, best, seat, history, now }}
+              settled={room.settled}
+              allFull={spaces[best?.id ?? ""]?.left === "full"}
+            >
+              {unheard ? (
+                origin && (
+                  <div className="hidden items-end gap-4 sm:flex short:hidden">
+                    <p className="max-w-[18ch] text-right text-sm text-muted">
+                      Scan with a spare phone to add it to the room
+                    </p>
+                    <QrCode
+                      text={`${origin}/room/${code}`}
+                      label={`QR code for the room ${code}`}
+                      className="size-28"
+                    />
+                  </div>
+                )
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {seatZone ? (
+                    <>
+                      {quieter && (
+                        <button
+                          type="button"
+                          className="btn btn-big btn-primary"
+                          onClick={() => sitAt(quieter.id)}
+                        >
+                          Move there
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`btn btn-big ${quieter ? "" : "btn-primary"}`}
+                        onClick={() => setStudying(true)}
+                      >
+                        Open the study view
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {best && (
+                        <button
+                          type="button"
+                          className="btn btn-big btn-primary px-6"
+                          onClick={() => sitDown(best.id)}
+                        >
+                          Sit here
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-big"
+                        aria-pressed={intent === "talk"}
+                        onClick={() => setIntent(intent === "talk" ? "focus" : "talk")}
+                      >
+                        Place to talk
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="link min-h-11 sm:px-2"
+                    aria-expanded={choosing}
+                    onClick={() => setChoosing(!choosing)}
+                  >
+                    {seating ? SEATING_LABEL[seating] : "Options"}
+                  </button>
+                  {choosing && (
+                    <div className="grid w-full grid-cols-2 items-end gap-3 short:grid-cols-1">
+                      {kinds.length > 1 && (
+                        <Choice
+                          label="Kind of seat"
+                          value={seating ?? ""}
+                          onChange={(kind) => setWanted(kinds.find((one) => one === kind) ?? null)}
+                          options={[
+                            ["", "Any seat"],
+                            ...kinds.map((kind) => [kind, SEATING_LABEL[kind]] as const),
+                          ]}
+                        />
+                      )}
+                      <Segments
+                        name="view"
+                        legend="Show the room as"
+                        value={view}
+                        options={VIEWS}
+                        onChange={setView}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </Answer>
+            <div className="mt-5 short:mt-0">
+              {mapAvailable ? (
+                <FloorPlan
+                  {...{ plan, readings, earlier, now, spaces, signalOf, notesFor }}
+                  seats={room.seats}
+                  selected={picked}
+                  best={bestShown}
+                  onSelect={select}
+                />
+              ) : (
+                <ZoneList
+                  zones={rankZones(suited, readings, intent, best?.id, earlier, spaces)}
+                  {...{ readings, earlier, spaces, history, now, notesFor }}
+                  selected={picked}
+                  best={bestShown}
+                  onSelect={select}
+                />
+              )}
+            </div>
+            <div className="folds mt-5">
+              <Fold
+                title="What the map shows"
+                note={`${liveCount(plan, readings)} of ${plan.zones.length} spots have a phone listening.`}
+              >
+                <p className="text-sm text-muted">
+                  A higher stack of paper is a louder table. Its colour is the state.
+                </p>
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                  {(["Quiet", "Murmur", "Loud"] as const).map((state) => (
+                    <span key={state} className="flex items-center gap-2">
+                      <StateMark state={state} /> {state}
+                    </span>
+                  ))}
+                  <FloorKey />
+                  <span className="text-muted">Decibels are approximate.</span>
+                  <Link href="/guide#map" className="link inline-flex min-h-11 items-center">
+                    How to read the map
+                  </Link>
+                </div>
+              </Fold>
+              {!sample && <Share code={code} />}
+            </div>
+          </div>
+
+          <div className="room-hours grid content-start gap-14">
+            <QuietHours
+              plan={plan}
+              visitPlan={link.plan}
+              history={history}
+              failed={failed}
+              onRetry={retry}
+              now={now}
+              liveDb={averageDb}
+            />
+          </div>
+        </div>
+
+        <div className="room-extra">
+          {helper && (
+            <Ask
+              code={code}
+              known={known}
+              seat={seat}
+              noisy={noisy}
+              ideas={ideas}
+              onSteps={carryOut}
+            />
+          )}
+
+          <Sheet label="Spot details" open={Boolean(chosen)} onClose={() => setPicked(null)}>
+            <ZonePanel
+              code={code}
+              zone={shown}
+              room={room}
+              sensor={sensor}
+              earlier={earlier[shown.id]}
+              history={history}
+              now={now}
+              seated={seat === shown.id}
+              space={spaces[shown.id]}
+              studying={groupOf(shown.id)?.people ?? 0}
+              alert={alert}
+              onSit={(sitting) => (sitting ? sitDown(shown.id) : sitAt(null))}
+              onShowSign={() => setSignShown(true)}
+              onClose={() => setPicked(null)}
+            />
+          </Sheet>
+
+          <div className="room-seat room-side">
+            {seatZone ? (
+              <Seat
+                zone={seatZone}
+                reading={seatReading}
+                study={study}
+                group={groupOf(seatZone.id)}
+                history={history}
+                space={space}
+                onSpace={(left) => setSpace({ left, at: Date.now() })}
+                onLeave={() => sitAt(null)}
+                onStudy={() => setStudying(true)}
+              />
+            ) : (
+              <div className="room-sit">
+                <SitDown zones={plan.zones} best={best?.id} onSit={sitDown} />
+              </div>
+            )}
+            <StudyWeek log={log} now={now} code={code} />
+            <div className="folds">
+              <FocusMask
+                mask={mask}
+                speech={speech}
+                follows={masked?.name ?? "the room"}
+                listening={sensorId !== null}
+              />
+              <Nudge code={code} room={room} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </Page>
   );
 }

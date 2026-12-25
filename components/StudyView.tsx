@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { clockTime } from "@/lib/clock";
 import type { Zone } from "@/lib/plan";
-import { TONE } from "@/lib/tone";
 import { useNow } from "@/lib/useNow";
 import { useWakeLock } from "@/lib/useWakeLock";
-import { TimerControls, timeLeft, type SeatProps } from "./Seat";
+import { Digits } from "./Digits";
+import { PaperArt } from "./PaperArt";
 import { StateMark } from "./StateMark";
+import { clockOf, TimerControls, type SeatProps } from "./Timer";
 import { stillness } from "./ZonePanel";
 
 const SAYS = {
@@ -19,18 +20,19 @@ const SAYS = {
 type Props = SeatProps & {
   quieter: Zone | undefined;
   onAsk: () => Promise<string>;
-  onShow: (zoneId: string) => void;
+  onMove: (zoneId: string) => void;
   onClose: () => void;
 };
 
-export function StudyView({ quieter, onAsk, onShow, onClose, ...props }: Props) {
+export function StudyView({ quieter, onAsk, onMove, onClose, ...props }: Props) {
   const { zone, reading, history } = props;
-  const { session } = props.timer;
+  const { session } = props.study;
   const dialog = useRef<HTMLDialogElement>(null);
   const now = useNow(1000);
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
-  const noisy = reading !== undefined && reading.state !== "Quiet";
+  const noisy = reading !== undefined && reading.state !== "Quiet" && zone.use !== "group";
+  const clock = session ? clockOf(session, now) : { text: clockTime(now), note: "The time now" };
   useWakeLock(true);
 
   useEffect(() => {
@@ -44,65 +46,67 @@ export function StudyView({ quieter, onAsk, onShow, onClose, ...props }: Props) 
   };
 
   return (
-    <dialog
-      ref={dialog}
-      onClose={onClose}
-      aria-labelledby="study-title"
-      className={`study-view ${TONE[reading?.state ?? "Quiet"]}`}
-    >
-      <div className="flex items-center justify-between gap-4 landscape:col-span-2">
-        <h2 id="study-title" className="text-lg font-medium">
-          {zone.name}
-        </h2>
-        <button type="button" className="btn shrink-0" onClick={() => dialog.current?.close()}>
-          Back to the room
-        </button>
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="study-title" className="study-view">
+      <div className="study-art">
+        <PaperArt state={reading?.state} />
       </div>
+      <div className="study-sheet">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="study-title" className="title text-xl leading-tight">
+            {zone.name}
+          </h2>
+          <button
+            type="button"
+            className="btn -mt-2 shrink-0"
+            onClick={() => dialog.current?.close()}
+          >
+            Back to the room
+          </button>
+        </div>
 
-      <div className="study-clock self-center">
-        <p className="study-time title" role={session ? "timer" : undefined}>
-          {session ? timeLeft(session, now) : clockTime(now)}
-        </p>
-        <p className="mt-3 text-muted">
-          {session ? `Timer for ${session.minutes} minutes` : "The time now. No timer is running."}
-        </p>
-        <p className="title mt-6 flex items-center gap-3 text-4xl short:mt-3 leading-none" aria-live="polite">
-          {reading && <StateMark state={reading.state} plain className="size-6" />}
-          {reading ? SAYS[reading.state] : "Nobody is listening here."}
-        </p>
-        <p className="mt-2 text-lg text-muted">
-          {reading
-            ? `${stillness(reading, history, now)}, around ${Math.round(reading.dbLevel)} dB.`
-            : "The timer still runs. There is no noise report without a phone in this zone."}
-        </p>
-      </div>
+        <div className="study-clock">
+          <p className="study-time title" role={session ? "timer" : undefined}>
+            <Digits>{clock.text}</Digits>
+          </p>
+          <p className="mt-3 text-lg text-muted">{clock.note}</p>
+          <p
+            className="title mt-5 flex items-center gap-3 text-3xl leading-none short:mt-3 short:text-2xl"
+            aria-live="polite"
+          >
+            {reading && <StateMark state={reading.state} className="size-6" />}
+            {reading ? SAYS[reading.state] : "Nobody is listening here."}
+          </p>
+          <p className="mt-1.5 text-muted">
+            {reading
+              ? `${stillness(reading, history, now)}, around ${Math.round(reading.dbLevel)} dB`
+              : "The timer still runs. Your week shows these minutes as not measured."}
+          </p>
+        </div>
 
-      <div className="grid gap-3 self-end">
-        {noisy && (
-          <div className="flex flex-wrap gap-2 *:flex-1">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={asking}
-              onClick={() => void ask()}
-            >
-              Ask them for quiet
-            </button>
-            {quieter && (
-              <button type="button" className="btn" onClick={() => onShow(quieter.id)}>
-                Show {quieter.name}
+        <div className="grid gap-3">
+          {noisy && (
+            <div className="flex flex-wrap gap-2 *:flex-1">
+              <button type="button" className="btn" disabled={asking} onClick={() => void ask()}>
+                Ask them for quiet
               </button>
-            )}
-          </div>
-        )}
-        <TimerControls {...props} />
-        <p className="text-sm text-muted" role="status">
-          {noisy && answer
-            ? answer
-            : "wakeLock" in navigator
-              ? "The screen stays on while this is open. It changes colour when voices rise."
-              : "It changes colour when voices rise."}
-        </p>
+              {quieter && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onMove(quieter.id)}
+                >
+                  Move to {quieter.name}
+                </button>
+              )}
+            </div>
+          )}
+          {noisy && answer && (
+            <p className="text-sm text-muted" role="status">
+              {answer}
+            </p>
+          )}
+          <TimerControls {...props} />
+        </div>
       </div>
     </dialog>
   );

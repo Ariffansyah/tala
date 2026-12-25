@@ -1,11 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { GeistMono } from "geist/font/mono";
-import { GeistSans } from "geist/font/sans";
-import { Newsreader } from "next/font/google";
+import { Schibsted_Grotesk } from "next/font/google";
 import { DisplayScript } from "@/components/DisplayScript";
 import "./globals.css";
 
-const title = Newsreader({ subsets: ["latin"], axes: ["opsz"], variable: "--font-title" });
+const grotesk = Schibsted_Grotesk({ subsets: ["latin"], variable: "--font-grotesk" });
 
 export const metadata: Metadata = {
   title: "Tala: find the quiet seat",
@@ -14,18 +12,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#3a1c31",
+  themeColor: "#07404f",
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable} ${title.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="en" className={grotesk.variable} suppressHydrationWarning>
       <head>
         <DisplayScript />
       </head>

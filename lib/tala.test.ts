@@ -20,7 +20,6 @@ import {
   SEAT,
   type Step,
 } from "./ask.ts";
-import { ContourMap } from "./contours.ts";
 import { countdown, MINUTE_MS } from "./clock.ts";
 import { CLOSES, exampleReadings, OPENS } from "./exampleDay.ts";
 import { furnish, itemPieces, places } from "./furniture.ts";
@@ -55,6 +54,7 @@ import {
 } from "./history.ts";
 import { aWeight, loudnessMeter } from "./loudness.ts";
 import { maskGain } from "./mask.ts";
+import { countSeats, groupAt, parsePeople, SPACE_KEEPS_MS, spacesNow } from "./people.ts";
 import {
   canPlace,
   DEFAULT_ITEMS,
@@ -72,7 +72,6 @@ import {
 } from "./plan.ts";
 import {
   bestSpot,
-  countSeats,
   isRoomCode,
   normalizeRoomCode,
   parseNudge,
@@ -85,7 +84,10 @@ import {
 import { entrance, middle, walkingOrder } from "./route.ts";
 import { isSilentAt, roundAt, rulesNow } from "./rules.ts";
 import { Signal } from "./signal.ts";
-import { MAX_ENTRIES, parseLog, weekOf } from "./studyLog.ts";
+import { sampleHistory, sampleLog, samplePeople, sampleReadings } from "./sampleRoom.ts";
+import { finished, minutesIn, parseSession, phaseAt, stretches, type Session } from "./session.ts";
+import { rampFor, riseOf, SHEETS, sheetReach } from "./stack.ts";
+import { MAX_ENTRIES, parseGoal, parseLog, studyWeek } from "./studyLog.ts";
 import { heardLevel, REST_LEVEL, screenLevel } from "./terrain.ts";
 import { mix } from "./theme.ts";
 
@@ -347,21 +349,16 @@ test("contour colours always agree with the state", () => {
   assert.equal(heardLevel(undefined), 0);
 });
 
-test("contours close around each hill", () => {
-  const map = new ContourMap(ROOM_WIDTH, ROOM_HEIGHT);
-  map.sample([], 0);
-  assert.equal(map.loops(0.1).length, 0);
-  map.sample(
-    [
-      { x: 5, y: 8, rx: 1.5, ry: 1.5, level: 0.8 },
-      { x: 18, y: 8, rx: 1.5, ry: 1.5, level: 0.5 },
-    ],
-    0
-  );
-  assert.equal(map.loops(0.35).length, 2);
-  const [peak, ...rest] = map.loops(0.65);
-  assert.equal(rest.length, 0);
-  assert.ok(peak.every(([x, y]) => Math.hypot(x - 5, y - 8) < 1.6));
+test("a louder stack reaches further, and higher sheets reach less far", () => {
+  const reach = [1, 2, 3, 4, 5, 6].map((sheet) => sheetReach(1, sheet));
+  assert.deepEqual(reach, reach.toSorted((a, b) => b - a));
+  assert.ok(sheetReach(1, 1) > sheetReach(0.4, 1));
+  assert.equal(sheetReach(0.4, 6), 0);
+  assert.equal(sheetReach(0, 1), 0);
+  assert.equal(riseOf(0), 0);
+  assert.ok(riseOf(heardLevel(0)) > 1 / SHEETS, "a silent zone still shows one sheet");
+  for (const dark of [false, true])
+    for (const ramp of Object.values(rampFor(dark))) assert.equal(ramp.length, SHEETS);
 });
 
 test("quiet minutes and quiet hours come from the averages", () => {
@@ -465,8 +462,8 @@ test("nudges and seats from other devices are checked against the plan", () => {
     b: [{ zoneId: "lounge" }, { zoneId: "roof" }],
     c: [null, "x", { zoneId: 4 }],
   };
-  assert.deepEqual(countSeats(presence, DEFAULT_PLAN), { lounge: 2 });
-  assert.deepEqual(countSeats(null, DEFAULT_PLAN), {});
+  assert.deepEqual(countSeats(parsePeople(presence, DEFAULT_PLAN)), { lounge: 2 });
+  assert.deepEqual(parsePeople(null, DEFAULT_PLAN), []);
 });
 
 const cell = (zoneId: string, day: number, hour: number, avgDb: number, more: Partial<Cell> = {}) => ({
@@ -611,15 +608,27 @@ test("the study log counts the last seven days and survives junk", () => {
     quiet,
     measured,
   });
-  assert.deepEqual(weekOf([entry(1, 20, 25), entry(2, 0, 0), entry(8, 0, 25)], now), {
-    sessions: 2,
-    minutes: 50,
-    quietShare: 0.8,
+  const placed = (...entries: ReturnType<typeof entry>[]) =>
+    entries.map((one) => ({ ...one, room: "lab" }));
+  const week = studyWeek(placed(entry(0, 5, 25), entry(1, 20, 25), entry(2, 0, 0), entry(8, 0, 25)), now);
+  assert.equal(week.days.length, 7);
+  assert.equal(week.minutes, 75);
+  assert.equal(week.today, 25);
+  assert.equal(week.quietShare, 0.5);
+  assert.deepEqual(week.days.at(-2)?.quiet, 20);
+  assert.equal(studyWeek(placed(entry(2, 0, 0)), now).quietShare, null);
+  assert.equal(studyWeek(placed(entry(2, 0, 0)), now).best, null);
+  const other = { ...entry(3, 24, 25), zone: "Pod", room: "library" };
+  assert.deepEqual(studyWeek([...placed(entry(1, 10, 25)), other], now).best, {
+    zone: "Pod",
+    room: "library",
+    share: 0.96,
   });
-  assert.equal(weekOf([entry(2, 0, 0)], now).quietShare, null);
+  assert.equal(parseGoal("90"), 90);
+  assert.equal(parseGoal("7"), null);
   assert.deepEqual(parseLog("not json"), []);
   assert.deepEqual(parseLog(JSON.stringify([{ zone: 1 }, entry(1, 1, 1)])), [entry(1, 1, 1)]);
-  assert.equal(parseLog(JSON.stringify(Array(99).fill(entry(1, 1, 1)))).length, MAX_ENTRIES);
+  assert.equal(parseLog(JSON.stringify(Array(MAX_ENTRIES + 9).fill(entry(1, 1, 1)))).length, MAX_ENTRIES);
 });
 
 test("advice speaks up only when enough readings contradict the rule", () => {
@@ -939,4 +948,113 @@ test("the example day covers every zone and moves the best spot", () => {
     spots.add(bestSpot(DEFAULT_PLAN, readings, "focus")?.id ?? "none");
   }
   assert.ok(spots.size >= 3 && !spots.has("none"));
+});
+
+test("what others say about free seats is checked, dated and dropped when old", () => {
+  const now = 1_800_000_000_000;
+  const seated = (zoneId: string, space?: unknown) => [{ zoneId, space }];
+  const people = parsePeople(
+    {
+      a: seated("lounge", { left: "plenty", at: now - 5000 }),
+      b: seated("lounge", { left: "full", at: now - 1000 }),
+      c: seated("stacks", { left: "few", at: now - SPACE_KEEPS_MS - 1 }),
+      d: seated("quiet-pod", { left: "<b>", at: now }),
+      e: seated("window-row", { left: "full", at: "soon" }),
+      f: seated("center-table", { left: "full", at: now + 9_000_000 }),
+    },
+    DEFAULT_PLAN
+  );
+  assert.equal(people.length, 6);
+  assert.deepEqual(spacesNow(people, now), { lounge: { left: "full", at: now - 1000 } });
+});
+
+test("the best spot skips a full zone while another one suits", () => {
+  const readings = Object.fromEntries(
+    [
+      ["quiet-pod", "Quiet", 32],
+      ["window-row", "Murmur", 50],
+      ["lounge", "Loud", 70],
+      ["corner-booth", "Loud", 74],
+    ].map(([zoneId, state, dbLevel]) => [
+      zoneId,
+      { zoneId, state, dbLevel, speechEnergy: 0.1, timestamp: 0 },
+    ])
+  ) as ZoneReadings;
+  const full = (id: string) => ({ [id]: { left: "full" as const, at: 0 } });
+  const spot = (intent: "focus" | "talk", spaces = {}) =>
+    bestSpot(DEFAULT_PLAN, readings, intent, undefined, {}, spaces)?.id;
+  assert.equal(spot("focus"), "quiet-pod");
+  assert.equal(spot("focus", full("quiet-pod")), "window-row");
+  assert.equal(spot("focus", { ...full("quiet-pod"), ...full("window-row") }), "quiet-pod");
+  assert.equal(spot("talk"), "lounge");
+  assert.equal(spot("talk", full("lounge")), "corner-booth");
+});
+
+test("people at one zone who share a timer are counted without this page", () => {
+  const now = 1_800_000_000_000;
+  const timer = { startedAt: now - 10 * MINUTE_MS, focus: 25, rest: 5, count: 4 };
+  const people = parsePeople(
+    {
+      me: [{ zoneId: "lounge", timer }],
+      a: [{ zoneId: "lounge", timer }],
+      b: [{ zoneId: "lounge", timer: { ...timer, startedAt: now - 60_000 } }],
+      c: [{ zoneId: "lounge", timer }],
+      d: [{ zoneId: "stacks", timer }],
+      e: [{ zoneId: "lounge", timer: { ...timer, focus: 9000 } }],
+      f: [{ zoneId: "stacks", timer: { ...timer, startedAt: now - 900 * MINUTE_MS } }],
+    },
+    DEFAULT_PLAN
+  );
+  assert.deepEqual(groupAt(people, "lounge", "me", now), { timer, people: 2 });
+  assert.equal(groupAt(people, "stacks", "d", now), null);
+  assert.equal(people.find(({ id }) => id === "e")?.timer, undefined);
+});
+
+test("a timer counts study minutes without breaks and only from when you joined", () => {
+  const start = 1_800_000_000_000;
+  const at = (minutes: number) => start + minutes * MINUTE_MS;
+  const pace = { startedAt: start, focus: 25, rest: 5, count: 4 };
+  const mine: Session = { ...pace, zoneId: "stacks", from: start, logged: 0 };
+  assert.equal(phaseAt(mine, at(10))?.kind, "focus");
+  assert.equal(phaseAt(mine, at(27))?.kind, "rest");
+  assert.equal(phaseAt(mine, at(115)), null);
+  assert.equal(finished(mine, at(24)).over, 0);
+  assert.deepEqual(finished(mine, at(56)).rounds.map(minutesIn), [25, 25]);
+  assert.deepEqual(finished({ ...mine, logged: 1 }, at(56)).rounds.map(minutesIn), [25]);
+  const joined: Session = { ...mine, from: at(40), logged: 1 };
+  assert.deepEqual(finished(joined, at(56)).rounds.map(minutesIn), [15]);
+  assert.deepEqual(stretches(mine, at(32)).slice(0, 2).map(minutesIn), [25, 2]);
+  assert.deepEqual(parseSession(JSON.stringify(joined)), joined);
+  assert.deepEqual(parseSession(JSON.stringify({ zoneId: "a", startedAt: 5, minutes: 50 })), {
+    ...{ startedAt: 5, focus: 50, rest: 5, count: 1 },
+    ...{ zoneId: "a", from: 5, logged: 0 },
+  });
+  assert.equal(parseSession("{}"), null);
+  assert.equal(parseSession("nope"), null);
+});
+
+test("the sample room shows every state at any hour and calms down when asked", () => {
+  for (let hour = 0; hour < 48; hour += 1) {
+    const now = 1_800_000_000_000 + hour * 47 * MINUTE_MS;
+    const readings = sampleReadings(now, new Map());
+    assert.ok(readings.every((reading) => parseReading(reading, DEFAULT_PLAN)));
+    assert.deepEqual([...new Set(readings.map(({ state }) => state))].toSorted(), [
+      "Loud",
+      "Murmur",
+      "Quiet",
+    ]);
+    const live = Object.fromEntries(readings.map((reading) => [reading.zoneId, reading]));
+    const { recent, week } = sampleHistory(now);
+    assert.ok(week.length > 0);
+    assert.deepEqual(Object.keys(earlierReadings(DEFAULT_PLAN, live, recent, now)), ["stacks"]);
+    assert.deepEqual(stoppedPhones(DEFAULT_PLAN, live, recent, now), []);
+    const people = parsePeople(samplePeople(now), DEFAULT_PLAN);
+    assert.equal(people.length, 10);
+    assert.equal(spacesNow(people, now).lounge?.left, "full");
+  }
+  const now = 1_800_000_000_000;
+  const asked = sampleReadings(now, new Map([["lounge", now - 1000]]));
+  assert.equal(asked.find(({ zoneId }) => zoneId === "lounge")?.state, "Quiet");
+  assert.ok(studyWeek(sampleLog(now).map((entry) => ({ ...entry, room: "Sample" })), now).best);
+  assert.equal(isRoomCode("Sample"), false);
 });

@@ -1,27 +1,31 @@
 type Props<T> = {
   name: string;
-  value: T;
+  legend: string;
+  hideLegend?: boolean;
+  value: T | null;
   options: readonly (readonly [value: T, label: string])[];
   onChange: (value: T) => void;
-  className?: string;
 };
 
 export function Segments<T extends string | number>(props: Props<T>) {
-  const { name, value, options, onChange, className = "" } = props;
+  const { name, legend, hideLegend = false, value, options, onChange } = props;
   return (
-    <div className={`segments ${className}`}>
-      {options.map(([option, label]) => (
-        <label key={option}>
-          <input
-            type="radio"
-            name={name}
-            className="sr-only"
-            checked={value === option}
-            onChange={() => onChange(option)}
-          />
-          {label}
-        </label>
-      ))}
-    </div>
+    <fieldset className="min-w-0">
+      <legend className={hideLegend ? "sr-only" : "mb-1.5 text-sm font-bold"}>{legend}</legend>
+      <div className="segments w-full">
+        {options.map(([option, label]) => (
+          <label key={option}>
+            <input
+              type="radio"
+              name={name}
+              className="sr-only"
+              checked={value === option}
+              onChange={() => onChange(option)}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

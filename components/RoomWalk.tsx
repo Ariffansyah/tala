@@ -7,15 +7,16 @@ import { earlierReadings } from "@/lib/history";
 import { findZone, sizeOf, type Plan, type Zone } from "@/lib/plan";
 import type { Reading } from "@/lib/readings";
 import { entrance, middle, walkingOrder } from "@/lib/route";
-import { heardLevel } from "@/lib/terrain";
 import { useHistory } from "@/lib/useHistory";
 import { useNow } from "@/lib/useNow";
 import { useRoom } from "@/lib/useRoom";
 import { useSensor } from "@/lib/useSensor";
+import { Digits } from "./Digits";
 import { FloorPlan } from "./FloorPlan";
+import { Lead } from "./Lead";
 import { planShape } from "./PlanSheet";
 import { RouteLine } from "./RouteLine";
-import { BackLink, SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, Page } from "./Shell";
 
 const MEASURE_MS = 15_000;
 
@@ -58,11 +59,6 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
     (id: string) => (id === measuringId ? signal : undefined),
     [measuringId, signal]
   );
-  const levelOf = useCallback(
-    (id: string) =>
-      heardLevel(signalOf(id)?.latest?.speechEnergy ?? readings[id]?.speechEnergy),
-    [signalOf, readings]
-  );
 
   const measure = async (zone: Zone) => {
     setFailed(null);
@@ -95,122 +91,122 @@ export function RoomWalk({ code, plan: serverPlan }: { code: string; plan: Plan 
   const zonesText = `${count} ${count === 1 ? "zone" : "zones"}`;
   const say = measuring
     ? {
-        lead: `Measuring ${measuring.name}`,
         title: endsAt === null ? "One moment." : countdown(Math.min(MEASURE_MS, endsAt - now)),
-        detail:
+        detail: `Measuring ${measuring.name}. ${
           sensor.status === "starting"
-            ? "Waiting for the microphone. If the browser asks, choose Allow."
-            : "Hold the phone still and stay quiet yourself.",
+            ? "If the browser asks for the microphone, choose Allow."
+            : "Hold the phone still and stay quiet yourself."
+        }`,
       }
     : next
       ? {
-          lead: count === 0 ? "Start at" : "Now walk to",
-          title: next.name,
+          title: count === 0 ? `Start at ${next.name}.` : `Walk to ${next.name}.`,
           detail:
-            "Stand in the middle of the zone, then measure for 15 seconds. The dashed line shows the way.",
+            "Stand in the middle, then measure for 15 seconds. The dashed line shows the way.",
         }
       : count > 0
         ? {
-            lead: "The map is fresh.",
             title: `${zonesText} measured.`,
             detail: "The readings stay on the map for 30 minutes, marked with their age.",
           }
         : {
-            lead: "No walk needed.",
             title: "Every zone has a phone.",
-            detail: "The map updates by itself while those phones listen.",
+            detail: "No walk needed. The map updates by itself while those phones listen.",
           };
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <SiteHeader back={<BackLink href={`/room/${code}`} to="Map" />} code={code} />
-      <main className="px-4 pt-6 pb-16 sm:px-8 sm:pt-8">
-        <div className="walk-grid" style={planShape(sizeOf(plan))}>
-          <div className="brand self-start rounded-lg p-4 sm:p-6">
-            <h1
-              aria-live="polite"
-              className="text-3xl leading-[1.02] title sm:text-5xl"
-            >
-              <span className="block text-muted">{say.lead}</span>
-              <span className={measuring ? "tabular-nums" : ""}>{say.title}</span>
-            </h1>
-            <p className="mt-3 max-w-prose text-lg text-muted">{say.detail}</p>
-            {(sensor.problem || failed) && (
-              <p role="alert" className="mt-3 max-w-prose font-medium">
-                {sensor.problem ??
-                  `${failed} was not saved. Check that the microphone is not muted, then measure it again.`}
-              </p>
+    <Page back={<BackLink href={`/room/${code}`} to="Map" />} code={code}>
+      <div className="walk-grid" style={planShape(sizeOf(plan))}>
+        <div className="self-start">
+          <div aria-live="polite">
+            {measuring ? (
+              <>
+                <h1 className="title text-8xl leading-[0.95]">
+                  <Digits>{say.title}</Digits>
+                </h1>
+                <p className="mt-3 max-w-prose text-lg">{say.detail}</p>
+              </>
+            ) : (
+              <Lead as="h1" title={say.title}>
+                {say.detail}
+              </Lead>
             )}
-            <div className="mt-5 flex flex-wrap gap-2">
-              {measuring ? (
-                <button type="button" className="btn" onClick={cancel}>
-                  Stop measuring
+          </div>
+          {(sensor.problem || failed) && (
+            <p role="alert" className="note mood-murmur mt-3 max-w-prose">
+              {sensor.problem ??
+                `${failed} was not saved. Check that the microphone is not muted, then measure it again.`}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap gap-2">
+            {measuring ? (
+              <button type="button" className="btn btn-big" onClick={cancel}>
+                Stop measuring
+              </button>
+            ) : next ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-big btn-primary"
+                  onClick={() => void measure(next)}
+                >
+                  Measure here
                 </button>
-              ) : next ? (
-                <>
+                <button
+                  type="button"
+                  className="btn btn-big"
+                  onClick={() => setSkipped([...skipped, next.id])}
+                >
+                  Skip this zone
+                </button>
+              </>
+            ) : (
+              <>
+                <Link href={`/room/${code}`} className="btn btn-big btn-primary">
+                  Open the map
+                </Link>
+                {count + skipped.length > 0 && (
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    onClick={() => void measure(next)}
+                    className="btn btn-big"
+                    onClick={() => {
+                      setMeasured({});
+                      setSkipped([]);
+                    }}
                   >
-                    Measure here
+                    Walk it again
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setSkipped([...skipped, next.id])}
-                  >
-                    Skip this zone
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link href={`/room/${code}`} className="btn btn-primary">
-                    Open the map
-                  </Link>
-                  {count + skipped.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setMeasured({});
-                        setSkipped([]);
-                      }}
-                    >
-                      Walk it again
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+                )}
+              </>
+            )}
+          </div>
+          {count + ahead.length > 0 && (
             <p className="mt-4 text-sm text-muted">
               {zonesText} measured, {ahead.length} to go. Zones with their own phone are left out.
             </p>
-          </div>
-          <div className="plan-fit w-full">
-            <FloorPlan
-              plan={plan}
-              readings={readings}
-              earlier={earlier}
-              now={now}
-              levelOf={levelOf}
-              signalOf={signalOf}
-              selected={next?.id ?? null}
-              onSelect={(id) => {
-                if (measuring) return;
-                setAimed(id);
-                setSkipped(skipped.filter((other) => other !== id));
-                setMeasured((all) =>
-                  Object.fromEntries(Object.entries(all).filter(([zoneId]) => zoneId !== id))
-                );
-              }}
-            >
-              <RouteLine plan={plan} walked={walked} ahead={ahead} />
-            </FloorPlan>
-          </div>
+          )}
         </div>
-      </main>
-      <SiteFooter />
-    </div>
+        <div className="plan-fit w-full">
+          <FloorPlan
+            plan={plan}
+            readings={readings}
+            earlier={earlier}
+            now={now}
+            signalOf={signalOf}
+            selected={next?.id ?? null}
+            onSelect={(id) => {
+              if (measuring) return;
+              setAimed(id);
+              setSkipped(skipped.filter((other) => other !== id));
+              setMeasured((all) =>
+                Object.fromEntries(Object.entries(all).filter(([zoneId]) => zoneId !== id))
+              );
+            }}
+          >
+            <RouteLine plan={plan} walked={walked} ahead={ahead} />
+          </FloorPlan>
+        </div>
+      </div>
+    </Page>
   );
 }

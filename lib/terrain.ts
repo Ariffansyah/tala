@@ -1,9 +1,6 @@
 import { MURMUR_AT } from "./classifier.ts";
-import type { Hill } from "./contours.ts";
-import type { Zone } from "./plan.ts";
 
 const SETTLED = 0.0015;
-const SPREAD = 0.26;
 
 export const REST_LEVEL = 0.2;
 export const COOL_LEVEL = 0.34;
@@ -21,6 +18,7 @@ export const heardLevel = (speech: number | undefined) =>
     ? 0
     : Math.max(speech, REST_LEVEL + speech * (1 - REST_LEVEL / MURMUR_AT));
 
+/** Values that ease towards their targets, one per zone. */
 export class Terrain {
   private readonly heights = new Map<string, number>();
   private readonly easeMs: number;
@@ -46,15 +44,5 @@ export class Terrain {
 
   height(id: string) {
     return this.heights.get(id) ?? 0;
-  }
-
-  hills(zones: readonly Zone[]): Hill[] {
-    return zones.map((zone) => ({
-      x: zone.x + zone.w / 2,
-      y: zone.y + zone.h / 2,
-      rx: zone.w * SPREAD,
-      ry: zone.h * SPREAD,
-      level: this.height(zone.id),
-    }));
   }
 }

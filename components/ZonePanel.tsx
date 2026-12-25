@@ -11,13 +11,15 @@ import {
   trendOf,
   type History,
 } from "@/lib/history";
+import { SPACE_TEXT, type Space } from "@/lib/people";
 import { RULE, type Zone } from "@/lib/plan";
-import type { Reading } from "@/lib/readings";
+import { roomPath, type Reading } from "@/lib/readings";
 import { FILL, MOOD } from "@/lib/tone";
 import { CALM_MINUTES, type QuietAlert } from "@/lib/useQuietAlert";
 import type { Room } from "@/lib/useRoom";
 import type { Sensor } from "@/lib/useSensor";
 import { minutesSince } from "./FloorPlan";
+import { Lead } from "./Lead";
 import { MicSetup } from "./MicSetup";
 import { StateMark } from "./StateMark";
 import { Trace } from "./Trace";
@@ -44,8 +46,8 @@ function LastHour({ history, zoneId, now }: { history: History; zoneId: string; 
           return (
             <span
               key={index}
-              className={`min-w-0 flex-1 ${state ? FILL[state] : "bg-line"}`}
-              style={{ height: minute ? `${Math.max(8, minute.speechEnergy * 100)}%` : "2px" }}
+              className={`min-w-0 flex-1 rounded-t-[2px] ${state ? FILL[state] : "bg-line"}`}
+              style={{ height: minute ? `${Math.max(16, Math.sqrt(minute.speechEnergy) * 100)}%` : "2px" }}
             />
           );
         })}
@@ -94,7 +96,7 @@ export async function askForQuiet(room: Room, zoneId: string) {
 }
 
 async function shareSpot(code: string, zone: Zone, reading: Reading | undefined) {
-  const url = `${location.origin}/room/${code}?zone=${zone.id}`;
+  const url = `${location.origin}${roomPath(code)}?zone=${zone.id}`;
   const text = reading
     ? `${zone.name} in ${code}: ${reading.state.toLowerCase()} right now, around ${Math.round(reading.dbLevel)} dB.`
     : `${zone.name} in ${code}`;
@@ -123,6 +125,8 @@ type Props = {
   history: History | null;
   now: number;
   seated: boolean;
+  space: Space | undefined;
+  studying: number;
   alert: QuietAlert;
   onSit: (sitting: boolean) => void;
   onShowSign: () => void;
@@ -130,7 +134,7 @@ type Props = {
 };
 
 export function ZonePanel(props: Props) {
-  const { code, zone, room, sensor, earlier, history, now, seated, alert } = props;
+  const { code, zone, room, sensor, earlier, history, now, seated, space, studying, alert } = props;
   const { onSit, onShowSign, onClose } = props;
   const [note, setNote] = useState<{ zoneId: string; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -144,6 +148,12 @@ export function ZonePanel(props: Props) {
   const noisy = taken && reading.state !== "Quiet";
   const trend = reading && history && trendOf(history.recent, zone.id, now);
   const usual = history && now > 0 && usualText(history, zone.id, now);
+  const facts = [
+    space && `${SPACE_TEXT[space.left]}, someone there said ${minutesText(minutesSince(space.at, now))} ago.`,
+    people,
+    studying > 0 &&
+      `${studying} ${studying === 1 ? "studies" : "study"} there on a timer you can join.`,
+  ].filter(Boolean);
 
   useEffect(() => {
     if (!note) return;
@@ -160,14 +170,12 @@ export function ZonePanel(props: Props) {
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl title">{zone.name}</h2>
-          <p className="mt-1 text-muted">
-            {RULE[zone.use]}
-            {people && `. ${people}`}
-          </p>
+          <Lead title={`${zone.name}.`} className="text-2xl">
+            {RULE[zone.use]}.
+          </Lead>
         </div>
         <button type="button" className="btn sm:hidden" onClick={onClose}>
           Close
@@ -176,10 +184,10 @@ export function ZonePanel(props: Props) {
 
       {reading ? (
         <div
-          className={`flex items-end justify-between gap-4 rounded-lg p-4 ${MOOD[reading.state]}`}
+          className={`flex items-end justify-between gap-4 rounded-md p-4 ${MOOD[reading.state]}`}
         >
           <p>
-            <span className="flex items-center gap-2 text-lg font-medium">
+            <span className="flex items-center gap-2 text-lg font-bold">
               <StateMark state={reading.state} className="size-4" />
               {reading.state}
             </span>
@@ -188,23 +196,23 @@ export function ZonePanel(props: Props) {
               {trend && `, getting ${trend}`}
             </span>
           </p>
-          <p className="title text-4xl leading-none tabular-nums">
+          <p className="title text-5xl leading-none">
             {Math.round(reading.dbLevel)}
-            <span className="ml-1 text-base text-muted">dB</span>
+            <span className="ml-1 text-base font-medium tracking-normal text-muted">dB</span>
           </p>
         </div>
       ) : earlier && !isSensor ? (
         <div className="flex items-end justify-between gap-4 text-muted">
           <p>
-            <span className="flex items-center gap-2 text-lg font-medium">
+            <span className="flex items-center gap-2 text-lg font-bold">
               <StateMark state={earlier.state} className="size-4" />
               {earlier.state} {minutesText(minutesSince(earlier.timestamp, now))} ago
             </span>
             <span className="mt-0.5 block text-sm">Nobody is listening here right now</span>
           </p>
-          <p className="title text-4xl leading-none tabular-nums">
+          <p className="title text-5xl leading-none">
             {Math.round(earlier.dbLevel)}
-            <span className="ml-1 text-base">dB</span>
+            <span className="ml-1 text-base font-medium tracking-normal">dB</span>
           </p>
         </div>
       ) : (
@@ -219,15 +227,22 @@ export function ZonePanel(props: Props) {
         </p>
       )}
 
-      {usual && <p className="-mt-3 text-sm text-muted">{usual}</p>}
+      {(facts.length > 0 || usual) && (
+        <ul className="-mt-1 grid gap-1 text-sm">
+          {facts.map((fact) => (
+            <li key={String(fact)}>{fact}</li>
+          ))}
+          {usual && <li className="text-muted">{usual}</li>}
+        </ul>
+      )}
 
       {isSensor && sensor.silent && (
-        <p role="alert" className="font-medium">
+        <p role="alert" className="note mood-murmur">
           No sound is arriving. Check that the microphone is not muted.
         </p>
       )}
       {sensor.problem && (
-        <p role="alert" className="font-medium">
+        <p role="alert" className="note mood-murmur">
           {sensor.problem}
         </p>
       )}

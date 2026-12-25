@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EMIT_MS, readingFrom, type Reading, type ZoneAverage } from "./readings";
+import { EMIT_MS, readingFrom, SAMPLE_CODE, type Reading, type ZoneAverage } from "./readings";
 import { store, useStored } from "./stored";
 import { useAcoustics } from "./useAcoustics";
 import { useWakeLock } from "./useWakeLock";
@@ -23,6 +23,7 @@ export function useSensor(code: string, send: (reading: Reading) => void) {
   const lastPlace = useStored(placeKey(code), "sessionStorage");
 
   const save = useCallback(async (average: ZoneAverage) => {
+    if (code === SAMPLE_CODE) return true;
     try {
       const response = await fetch(`/api/rooms/${code}/readings`, {
         method: "POST",

@@ -38,16 +38,12 @@ function Result({ done, order }: { done: Done; order: number }) {
   };
   return (
     <li
-      className="ask-step flex min-h-13 items-center gap-3 border-t border-line py-2"
+      className="ask-step flex min-h-14 items-center gap-3 rounded-md bg-surface px-4 py-2.5"
       style={{ animationDelay: `${order * 110}ms` }}
     >
-      {state ? (
-        <StateMark state={state} plain />
-      ) : (
-        <span aria-hidden="true" className="mx-0.75 size-1.5 shrink-0 rounded-full bg-accent" />
-      )}
+      {state && <StateMark state={state} />}
       <span className="min-w-0 flex-1" role={pressed ? "status" : undefined}>
-        {pressed ?? text}
+        <span className="font-bold">{pressed ?? text}</span>
         {note && !pressed && <span className="block text-sm text-muted">{note}</span>}
       </span>
       {press && !pressed && (
@@ -80,7 +76,7 @@ export function Ask({ code, known, seat, noisy, ideas, onSteps }: Props) {
     carryOut.current = onSteps;
   });
 
-  const close = () => {
+  const clear = () => {
     setOpen(false);
     setAnswer(null);
     setProblem(null);
@@ -109,88 +105,93 @@ export function Ask({ code, known, seat, noisy, ideas, onSteps }: Props) {
 
   return (
     <section
-      aria-label="Ask Tala"
+      aria-labelledby="ask-title"
       aria-busy={asking !== null}
-      className="ask brand"
+      className="room-ask ask grid gap-4"
       onKeyDown={(event) => {
-        if (event.key === "Escape") close();
+        if (event.key === "Escape") clear();
       }}
     >
-      {open && (
-        <div className="ask-panel">
-          <div className="flex items-start justify-between gap-4">
-            <div role="status" className="min-w-0 flex-1">
-              {asking ? (
-                <p className="text-xl leading-snug text-muted title">{asking}</p>
-              ) : problem ? (
-                <p className="font-medium">{problem}</p>
-              ) : answer ? (
-                <>
-                  <p className="text-sm text-muted">{answer.question}</p>
-                  <p className="mt-1 text-xl leading-snug title sm:text-2xl">{answer.say}</p>
-                </>
-              ) : (
-                <p className="text-xl leading-snug title sm:text-2xl">
-                  Say what you need. Tala does it on the map.
-                </p>
-              )}
-            </div>
-            <button type="button" className="link -my-2 min-h-11 text-sm" onClick={close}>
-              Close
-            </button>
-          </div>
-          {answer && !asking && !problem && answer.done.length > 0 && (
-            <ul className="mt-3 border-b border-line">
-              {answer.done.map((done, order) => (
-                <Result key={order} done={done} order={order} />
-              ))}
-            </ul>
-          )}
-          {!answer && !asking && !problem && (
-            <ul className="mt-3 border-b border-line">
-              {ideas.map((idea) => (
-                <li key={idea} className="border-t border-line">
-                  <button
-                    type="button"
-                    className="min-h-11 w-full py-2 text-left hover:underline"
-                    onClick={() => void ask(idea)}
-                  >
-                    {idea}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-3 text-sm text-muted">
-            Your words, your seat, the zone names and their loudness go to Groq, an AI service.
-            Sound never does.
-          </p>
-        </div>
-      )}
+      <h2
+        id="ask-title"
+        className="title flex items-center gap-2.5 text-2xl leading-tight"
+      >
+        <LogoMark className="ask-mark h-6" />
+        Ask Tala
+      </h2>
       <form
-        className="flex items-center gap-3 p-2 pl-4"
         onSubmit={(event) => {
           event.preventDefault();
           void ask(text);
         }}
       >
-        <LogoMark className="ask-mark h-6" />
-        <input
-          type="text"
-          aria-label="Ask Tala"
-          className="min-h-11 min-w-0 flex-1 bg-transparent placeholder:text-muted"
-          placeholder={noisy ? "Too loud there? Ask Tala" : "Tell Tala what you need"}
-          maxLength={MAX_QUESTION}
-          autoComplete="off"
-          enterKeyHint="send"
-          value={text}
-          onFocus={() => setOpen(true)}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className="btn btn-primary" disabled={asking !== null}>
-          {asking ? "Asking" : "Ask"}
-        </button>
+        <label htmlFor="ask-text" className="mb-1.5 block text-sm font-bold">
+          {noisy ? "Too loud there? Say what you need" : "Say what you need, and Tala does it"}
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="ask-text"
+            type="text"
+            className="field min-w-0 flex-1"
+            placeholder="Two quiet hours tomorrow"
+            maxLength={MAX_QUESTION}
+            autoComplete="off"
+            enterKeyHint="send"
+            value={text}
+            onFocus={() => setOpen(true)}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button type="submit" className="btn btn-primary" disabled={asking !== null}>
+            {asking ? "Asking" : "Ask"}
+          </button>
+        </div>
       </form>
+
+      <div role="status" className="empty:hidden">
+        {asking ? (
+          <p className="text-lg text-muted">Thinking about “{asking}”</p>
+        ) : problem ? (
+          <p className="note mood-murmur">{problem}</p>
+        ) : answer ? (
+          <>
+            <p className="text-sm text-muted">{answer.question}</p>
+            <p className="mt-1 text-xl leading-snug font-bold">{answer.say}</p>
+          </>
+        ) : null}
+      </div>
+      {answer && !asking && !problem && (
+        <>
+          {answer.done.length > 0 && (
+            <ul className="grid gap-2">
+              {answer.done.map((done, order) => (
+                <Result key={order} done={done} order={order} />
+              ))}
+            </ul>
+          )}
+          <button type="button" className="link min-h-11 justify-self-start" onClick={clear}>
+            Clear the answer
+          </button>
+        </>
+      )}
+      {!answer && !asking && (
+        <ul className={`grid gap-2 ${open ? "" : "sm:hidden"}`}>
+          {ideas.map((idea) => (
+            <li key={idea}>
+              <button
+                type="button"
+                className="btn w-full justify-start text-left"
+                onClick={() => void ask(idea)}
+              >
+                {idea}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className={`text-sm text-muted ${open ? "" : "sm:hidden"}`}>
+        Your words, your seat, the zone names and their loudness go to Groq, an AI service. Sound
+        never does.
+      </p>
     </section>
   );
 }

@@ -2,10 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { openLink, UNREACHABLE, type Connection } from "./link";
+import { openLink, UNREACHABLE, type Connection, type RoomLink } from "./link";
+import { countSeats, parsePeople, type Presence } from "./people";
 import type { Plan } from "./plan";
 import {
-  countSeats,
   EMIT_MS,
   NUDGE_COOLDOWN_S,
   parseNudge,
@@ -23,7 +23,8 @@ export function useRoom(code: string, plan: Plan) {
   const [asks, setAsks] = useState<Record<string, number>>({});
   const [presence, setPresence] = useState<unknown>(null);
   const [settled, setSettled] = useState(false);
-  const link = useRef<ReturnType<typeof openLink> | null>(null);
+  const [self] = useState(() => Math.random().toString(36).slice(2));
+  const link = useRef<RoomLink | null>(null);
   const latestPlan = useRef(plan);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function useRoom(code: string, plan: Plan) {
     let lastNudge = -Infinity;
     let settling: ReturnType<typeof setTimeout> | undefined;
 
-    const opened = openLink(code, {
+    const opened = openLink(code, self, {
       onReading(payload) {
         const reading = parseReading(payload, latestPlan.current);
         if (!reading) return;
@@ -52,7 +53,7 @@ export function useRoom(code: string, plan: Plan) {
         if (zoneId) setAsks((all) => ({ ...all, [zoneId]: (all[zoneId] ?? 0) + 1 }));
         else setNudges((count) => count + 1);
       },
-      onSeats: setPresence,
+      onPeople: setPresence,
       onConnection(next) {
         setConnection(next);
         clearTimeout(settling);
@@ -85,12 +86,12 @@ export function useRoom(code: string, plan: Plan) {
       opened.close();
       link.current = null;
     };
-  }, [code, router]);
+  }, [code, self, router]);
 
   const actions = useMemo(
     () => ({
       send: (reading: Reading) => link.current?.send(reading),
-      sit: (zoneId: string | null) => link.current?.sit(zoneId),
+      sit: (presence: Presence | null) => link.current?.sit(presence),
       nudge: async (zoneId?: string) =>
         link.current?.nudge(zoneId) ?? { message: UNREACHABLE, retryAfter: 0 },
       savePlan: async (next: Plan) =>
@@ -99,9 +100,10 @@ export function useRoom(code: string, plan: Plan) {
     []
   );
 
-  const seats = useMemo(() => countSeats(presence, plan), [presence, plan]);
+  const people = useMemo(() => parsePeople(presence, plan), [presence, plan]);
+  const seats = useMemo(() => countSeats(people), [people]);
 
-  return { plan, connection, settled, readings, nudges, asks, seats, ...actions };
+  return { plan, connection, settled, readings, nudges, asks, people, seats, self, ...actions };
 }
 
 export type Room = ReturnType<typeof useRoom>;

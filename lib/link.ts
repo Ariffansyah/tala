@@ -1,6 +1,8 @@
 import { ownerKey } from "./owner";
+import type { Presence } from "./people";
+import { EMIT_MS, NUDGE_COOLDOWN_S, roomTopic, SAMPLE_CODE, type Reading } from "./readings";
 import type { Plan } from "./plan";
-import { roomTopic, type Reading } from "./readings";
+import { samplePeople, sampleReadings } from "./sampleRoom";
 import { supabase } from "./supabaseBrowser";
 
 export type Connection = "connecting" | "live" | "offline";
@@ -8,39 +10,103 @@ export type Connection = "connecting" | "live" | "offline";
 type LinkEvents = {
   onReading: (payload: unknown) => void;
   onNudge: (payload: unknown) => void;
-  onSeats: (presence: unknown) => void;
+  onPeople: (presence: unknown) => void;
   onConnection: (connection: Connection) => void;
   onPlan: () => void;
 };
 
 export const UNREACHABLE = "The server could not be reached. Check your connection.";
 
-export function openLink(code: string, events: LinkEvents) {
+const SENT = "Sent. The room screen shows it without a name.";
+const ASKED = "Sent. Only the phone on that table shows it.";
+
+type NudgeResult = { message: string; retryAfter: number };
+
+export type RoomLink = {
+  send: (reading: Reading) => void;
+  sit: (presence: Presence | null) => void;
+  nudge: (zoneId?: string) => Promise<NudgeResult>;
+  planChanged: (from: Plan) => Promise<boolean>;
+  savePlan: (plan: Plan) => Promise<string | null>;
+  close: () => void;
+};
+
+/** `self` names this page among the people in the room, and is new on every visit. */
+export function openLink(code: string, self: string, events: LinkEvents): RoomLink {
+  return code === SAMPLE_CODE ? openSample(self, events) : openRoom(code, self, events);
+}
+
+function openSample(self: string, events: LinkEvents): RoomLink {
+  const askedAt = new Map<string, number>();
+  const measuredHere = new Map<string, number>();
+  let seat: Presence | null = null;
+  const tick = () => {
+    const now = Date.now();
+    for (const reading of sampleReadings(now, askedAt))
+      if (now - (measuredHere.get(reading.zoneId) ?? 0) > EMIT_MS * 2) events.onReading(reading);
+  };
+  const showPeople = () =>
+    events.onPeople({ ...samplePeople(Date.now()), ...(seat && { [self]: [seat] }) });
+  const opening = setTimeout(() => {
+    events.onConnection("live");
+    showPeople();
+    tick();
+  });
+  const timers = [setInterval(tick, EMIT_MS), setInterval(showPeople, 60_000)];
+  return {
+    send(reading) {
+      measuredHere.set(reading.zoneId, Date.now());
+      events.onReading(reading);
+    },
+    sit(presence) {
+      seat = presence;
+      showPeople();
+    },
+    nudge(zoneId) {
+      const now = Date.now();
+      const zones = zoneId ? [zoneId] : sampleReadings(now, askedAt).map((one) => one.zoneId);
+      for (const id of zones) askedAt.set(id, now);
+      events.onNudge({ zoneId });
+      return Promise.resolve({ message: zoneId ? ASKED : SENT, retryAfter: NUDGE_COOLDOWN_S });
+    },
+    planChanged: () => Promise.resolve(false),
+    savePlan: () => Promise.resolve("The sample room cannot be changed."),
+    close() {
+      clearTimeout(opening);
+      timers.forEach(clearInterval);
+    },
+  };
+}
+
+function openRoom(code: string, self: string, events: LinkEvents): RoomLink {
   const client = supabase;
   let live = false;
-  let seat: string | null = null;
-  const channel = client?.channel(roomTopic(code));
+  let seat: Presence | null = null;
+  const channel = client?.channel(roomTopic(code), { config: { presence: { key: self } } });
   channel
-    ?.on("presence", { event: "sync" }, () => events.onSeats(channel.presenceState()))
+    ?.on("presence", { event: "sync" }, () => events.onPeople(channel.presenceState()))
     .on("broadcast", { event: "reading" }, ({ payload }) => events.onReading(payload))
     .on("broadcast", { event: "nudge" }, ({ payload }) => events.onNudge(payload))
     .on("broadcast", { event: "plan" }, events.onPlan)
     .subscribe((status) => {
       live = status === "SUBSCRIBED";
-      if (live && seat) void channel.track({ zoneId: seat });
+      if (live && seat) void channel.track(seat);
       events.onConnection(live ? "live" : "offline");
     });
 
   return {
-    send(reading: Reading) {
+    send(reading) {
       events.onReading(reading);
       if (live) void channel?.send({ type: "broadcast", event: "reading", payload: reading });
     },
-    sit(zoneId: string | null) {
-      seat = zoneId;
-      if (live) void (zoneId ? channel?.track({ zoneId }) : channel?.untrack());
+    sit(presence) {
+      const wasSeated = seat !== null;
+      seat = presence;
+      if (!live) return;
+      if (presence) void channel?.track(presence);
+      else if (wasSeated) void channel?.untrack();
     },
-    async nudge(zoneId?: string) {
+    async nudge(zoneId) {
       try {
         const response = await fetch(`/api/rooms/${code}/nudge`, {
           method: "POST",
@@ -51,8 +117,8 @@ export function openLink(code: string, events: LinkEvents) {
         return {
           message: response.ok
             ? zoneId
-              ? "Sent. Only the phone on that table shows it."
-              : "Sent. The room screen shows it without a name."
+              ? ASKED
+              : SENT
             : (body.error ?? "The nudge was not sent. Try again."),
           retryAfter: body.retryAfter ?? 0,
         };
@@ -60,7 +126,7 @@ export function openLink(code: string, events: LinkEvents) {
         return { message: UNREACHABLE, retryAfter: 0 };
       }
     },
-    async planChanged(from: Plan) {
+    async planChanged(from) {
       try {
         const response = await fetch(`/api/rooms/${code}/plan`);
         return response.ok && JSON.stringify(await response.json()) !== JSON.stringify(from);
@@ -68,7 +134,7 @@ export function openLink(code: string, events: LinkEvents) {
         return false;
       }
     },
-    async savePlan(plan: Plan) {
+    async savePlan(plan) {
       try {
         const response = await fetch(`/api/rooms/${code}/plan`, {
           method: "PUT",

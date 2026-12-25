@@ -13,7 +13,7 @@ export function QrCode({ text, label, className }: { text: string; label: string
       shapeRendering="crispEdges"
       className={`rounded-md bg-white ${className}`}
     >
-      <path d={path} fill="#26161f" />
+      <path d={path} fill="#07303d" />
     </svg>
   );
 }

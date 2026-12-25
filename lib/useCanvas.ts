@@ -13,9 +13,13 @@ export type Surface = {
   still: boolean;
 };
 
+const BUSY_MS = 30;
+const DRIFT_MS = 80;
 const STILL_REFRESH_MS = 500;
+const MAX_PIXELS = 1_800_000;
 
-export function useCanvas(paint: (surface: Surface) => void) {
+/** `paint` returns true while only the slow drift is left, so a phone can draw less often. */
+export function useCanvas(paint: (surface: Surface) => boolean | void) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef(paint);
 
@@ -29,6 +33,7 @@ export function useCanvas(paint: (surface: Surface) => void) {
     if (!canvas || !context) return;
     let visible = true;
     let paintedAt = -Infinity;
+    let drifting = false;
     let frame = 0;
 
     const observer = new IntersectionObserver((entries) => {
@@ -39,20 +44,22 @@ export function useCanvas(paint: (surface: Surface) => void) {
     const loop = (now: number) => {
       frame = requestAnimationFrame(loop);
       const still = isStill();
-      if (!visible || (still && now - paintedAt < STILL_REFRESH_MS)) return;
       const { clientWidth: width, clientHeight: height } = canvas;
-      if (width === 0 || height === 0) return;
-      paintedAt = now;
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (!visible || width === 0 || height === 0) return;
+      const ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (width * height)));
       const pixelWidth = Math.round(width * ratio);
       const pixelHeight = Math.round(height * ratio);
       const resized = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+      const wait = still ? STILL_REFRESH_MS : drifting ? DRIFT_MS : BUSY_MS;
+      if (!resized && now - paintedAt < wait) return;
+      paintedAt = now;
       if (resized) {
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      latest.current({ context, width, height, ratio, now, resized, still });
+      drifting =
+        latest.current({ context, width, height, ratio, now, resized, still }) === true;
     };
     frame = requestAnimationFrame(loop);
 

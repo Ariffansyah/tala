@@ -73,21 +73,25 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
       >
         <div className="flex items-start justify-between gap-4 p-5 sm:p-8">
           <p className="text-lg text-muted sm:text-xl">
-            <span className="block font-medium text-ink">{zone.name}</span>
+            <span className="block font-bold text-ink">{zone.name}</span>
             {period ? periodText(period) : USE_LABEL[zone.use]}
             {battery !== null && (
-              <span role="alert" className="mt-1 block font-medium text-ink">
+              <span role="alert" className="mt-1 block font-bold text-ink">
                 Battery at {battery}%. Plug this phone in to keep the map live.
               </span>
             )}
           </p>
-          <button type="button" className="btn shrink-0" onClick={() => dialog.current?.close()}>
+          <button
+            type="button"
+            className="tag inline-flex min-h-11 shrink-0 items-center rounded-md px-4"
+            onClick={() => dialog.current?.close()}
+          >
             Back to the map
           </button>
         </div>
         <h2
           id="sign-title"
-          className="max-w-[16ch] px-5 text-[clamp(2.75rem,11vmin,7rem)] leading-[0.98] title sm:px-8"
+          className="title max-w-[14ch] px-5 text-[clamp(3rem,12vmin,8rem)] leading-[0.94] sm:px-8"
           aria-live="polite"
         >
           {nudged ? "Someone nearby asked for a little quiet." : message(zone, sensor)}
@@ -101,19 +105,17 @@ export function TableSign({ zone, period, sensor, nudges, onClose }: Props) {
             nudgedAt={nudgedAt}
           />
         </div>
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-8">
           <p className="max-w-[44ch] text-sm text-muted sm:text-base">
             This device measures how loud the table is. It does not record, and no sound leaves it.
           </p>
           <div className="flex items-end gap-8">
             <p className="text-sm text-muted">
-              <span className="block title text-3xl leading-none text-ink tabular-nums">
-                {spikes}
-              </span>
+              <span className="title block text-3xl leading-none text-ink">{spikes}</span>
               {spikes === 1 ? "spike" : "spikes"} ignored
             </p>
             <p className="text-sm text-muted">
-              <span className="block title text-3xl leading-none text-ink tabular-nums">
+              <span className="title block text-3xl leading-none text-ink">
                 {reading ? Math.round(reading.dbLevel) : 0}
               </span>
               dB, approximate

@@ -51,18 +51,23 @@ export const FLOOR: Record<ZoneUse, string> = {
 };
 
 const PIECE_CLASS: Record<Piece["kind"], string> = {
-  top: "fill-raised stroke-ink/60",
-  seat: "fill-paper stroke-ink/45",
-  back: "fill-ink/60",
-  soft: "fill-raised stroke-ink/60",
-  shelf: "fill-raised stroke-ink/60",
+  top: "fill-raised stroke-ink/45",
+  seat: "fill-raised stroke-ink/40",
+  back: "fill-ink/55",
+  soft: "fill-raised stroke-ink/45",
+  shelf: "fill-raised stroke-ink/45",
   screen: "fill-ink/75",
   wall: "fill-ink",
-  stair: "fill-paper stroke-ink/60",
-  plant: "fill-surface stroke-ink/60",
+  stair: "fill-raised stroke-ink/45",
+  plant: "fill-raised stroke-ink/45",
 };
 
-const PIECE_RADIUS: Partial<Record<Piece["kind"], number>> = { seat: 0.14, soft: 0.1 };
+const PIECE_RADIUS: Partial<Record<Piece["kind"], number>> = {
+  top: 0.12,
+  seat: 0.18,
+  soft: 0.2,
+  shelf: 0.08,
+};
 
 function Furniture({ piece }: { piece: Piece }) {
   const { x, y, w, h, kind } = piece;
@@ -211,7 +216,8 @@ export function Drawing({ size, draw }: DrawingProps) {
   });
 }
 
-const PERSON = 0.19;
+const PERSON = 0.21;
+const FLOOR_RADIUS = 0.5;
 
 type SheetProps = { plan: Plan; layer: "floor" | "drawing"; seats?: Record<string, number> };
 
@@ -229,6 +235,7 @@ export function Sheet({ plan, layer, seats, upright }: SheetProps & Orientation)
         y={zone.y + 0.12}
         width={zone.w - 0.24}
         height={zone.h - 0.24}
+        rx={FLOOR_RADIUS}
         className={FLOOR[zone.use]}
       />
     ));

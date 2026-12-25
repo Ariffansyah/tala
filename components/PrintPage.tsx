@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { BackLink, SiteFooter, SiteHeader } from "./Shell";
+import { Lead } from "./Lead";
+import { BackLink, Page } from "./Shell";
 
 const PRINTS = [
   ["signs", "Signs"],
@@ -18,44 +19,38 @@ type Props = {
 
 export function PrintPage({ code, print, origin, title, about, action, children }: Props) {
   return (
-    <div className="flex min-h-dvh flex-col">
-      <SiteHeader
-        back={<BackLink href={`/room/${code}/desk`} to="Front desk" />}
-        code={code}
-      />
-      <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8 print:p-0">
-        <nav aria-label="What to print" className="segments mb-6 print:hidden">
-          {PRINTS.map(([name, label]) => (
-            <Link
-              key={name}
-              href={`/room/${code}/${name}`}
-              aria-current={name === print ? "page" : undefined}
-              replace
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 print:hidden">
-          <div>
-            <h1 className="text-3xl leading-none title sm:text-5xl">
-              {title}
-            </h1>
-            <p className="mt-3 max-w-prose text-muted">
-              {origin === null
-                ? "This is a preview. The codes need an https address, and this address is not one. The README explains how to put Tala online."
-                : about}
-            </p>
-          </div>
-          {origin && (
-            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-              {action}
-            </button>
-          )}
+    <Page back={<BackLink href={`/room/${code}/desk`} to="Front desk" />} code={code}>
+      <nav aria-label="What to print" className="segments mb-6 print:hidden">
+        {PRINTS.map(([name, label]) => (
+          <Link
+            key={name}
+            href={`/room/${code}/${name}`}
+            aria-current={name === print ? "page" : undefined}
+            replace
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 print:hidden">
+        <div>
+          <Lead as="h1" title={`${title}.`}>
+            {origin === null
+              ? "This is a preview. The codes need an https address, and this address is not one. The README explains how to put Tala online."
+              : about}
+          </Lead>
         </div>
-        {children}
-      </main>
-      <SiteFooter />
-    </div>
+        {origin && (
+          <button
+            type="button"
+            className="btn btn-big btn-primary"
+            onClick={() => window.print()}
+          >
+            {action}
+          </button>
+        )}
+      </div>
+      {children}
+    </Page>
   );
 }

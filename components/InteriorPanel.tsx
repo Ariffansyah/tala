@@ -61,7 +61,7 @@ export function InteriorPanel(props: Props) {
       {item ? (
         <section aria-labelledby="item-title" className="grid gap-3">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="item-title" className="title text-2xl">
+            <h2 id="item-title" className="title text-3xl leading-none">
               {ITEMS[item.kind].label}
             </h2>
             <p className="text-sm text-muted tabular-nums">
@@ -92,7 +92,7 @@ export function InteriorPanel(props: Props) {
       <div className="grid gap-5">
         {GROUPS.map(([title, kinds]) => (
           <fieldset key={title}>
-            <legend className="font-medium">{title}</legend>
+            <legend className="font-bold">{title}</legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {kinds.map((kind) => (
                 <button
@@ -119,7 +119,7 @@ export function InteriorPanel(props: Props) {
         )}
       </div>
       <section aria-labelledby="size-title">
-        <h2 id="size-title" className="font-medium">
+        <h2 id="size-title" className="font-bold">
           Room size
         </h2>
         <div className="mt-2 grid gap-2">

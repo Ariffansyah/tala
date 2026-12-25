@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clockTime, countdown, hourLabel, MINUTE_MS } from "@/lib/clock";
 import {
   advice,
@@ -10,23 +10,26 @@ import {
   weekCsv,
   type History,
 } from "@/lib/history";
-import { claimFromAddress, ownerLink, useOwner } from "@/lib/owner";
+import { claimFromAddress, copyOwnerLink, useOwner } from "@/lib/owner";
 import { findZone, MAX_NOTICE, sizeOf, USE_LABEL, type Plan, type Zone, type ZoneUse } from "@/lib/plan";
+import { spacesNow } from "@/lib/people";
 import type { ZoneReadings } from "@/lib/readings";
 import { roundAt } from "@/lib/rules";
-import { heardLevel } from "@/lib/terrain";
 import { useHistory } from "@/lib/useHistory";
 import { useNow } from "@/lib/useNow";
 import { usePhoneOrigin } from "@/lib/useOrigin";
 import { useRoom } from "@/lib/useRoom";
 import { Choice } from "./Choice";
+import { Digits } from "./Digits";
 import { FloorPlan } from "./FloorPlan";
 import { Fold } from "./Fold";
+import { Lead } from "./Lead";
+import { OwnerCard } from "./OwnerCard";
 import { PlanEditor } from "./PlanEditor";
 import { planShape } from "./PlanSheet";
 import { QrCode } from "./QrCode";
 import { Segments } from "./Segments";
-import { BackLink, SiteFooter, SiteHeader } from "./Shell";
+import { BackLink, Page } from "./Shell";
 import { StateMark } from "./StateMark";
 
 type Save = (patch: Partial<Plan>) => Promise<void>;
@@ -51,8 +54,8 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
             : `Break until ${round.until}, then round ${round.round + 1} of ${round.count}.`
         }
       >
-        <p className="title text-4xl leading-none tabular-nums">
-          {countdown(round.endsAt - now)}
+        <p className="title text-6xl leading-none">
+          <Digits>{countdown(round.endsAt - now)}</Digits>
         </p>
         <button type="button" className="btn" onClick={() => void save({ rounds: undefined })}>
           End the rounds
@@ -65,17 +68,16 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
       title="Focus rounds"
       note="The whole room works in silence, then takes a break together. The room screen counts down."
     >
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 items-end gap-3">
         <Segments
           name="pace"
+          legend="Work + break, minutes"
           value={pace}
-          options={PACES.map(({ focus, rest }, index) => [index, `${focus} + ${rest} min`])}
+          options={PACES.map(({ focus, rest }, index) => [index, `${focus} + ${rest}`] as const)}
           onChange={setPace}
-          className="flex-1"
         />
         <Choice
           label="Number of rounds"
-          hideLabel
           value={count}
           onChange={setCount}
           options={["1", "2", "3", "4", "6"].map((n) => [n, `${n} ${n === "1" ? "round" : "rounds"}`])}
@@ -83,7 +85,7 @@ function RoundsControl({ plan, now, save }: { plan: Plan; now: number; save: Sav
       </div>
       <button
         type="button"
-        className="btn"
+        className="btn btn-primary"
         onClick={() =>
           void save({ rounds: { ...PACES[pace], count: Number(count), startedAt: Date.now() } })
         }
@@ -111,7 +113,7 @@ function SilentHoursControl({ plan, save }: { plan: Plan; save: Save }) {
           : "Pick the hours when every zone turns silent, group zones included."
       }
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-3">
         <Choice label="From" value={from} onChange={setFrom} options={HOURS} />
         <Choice label="To" value={to} onChange={setTo} options={HOURS} />
       </div>
@@ -166,7 +168,7 @@ function NoticeControl({ plan, save }: { plan: Plan; save: Save }) {
         }}
       >
         <div>
-          <label htmlFor="notice" className="block font-medium">
+          <label htmlFor="notice" className="mb-1.5 block text-sm font-bold">
             Message
           </label>
           <input
@@ -175,7 +177,7 @@ function NoticeControl({ plan, save }: { plan: Plan; save: Save }) {
             maxLength={MAX_NOTICE}
             autoComplete="off"
             onChange={(event) => setText(event.target.value)}
-            className="field mt-2"
+            className="field"
           />
         </div>
         <div className="flex gap-2">
@@ -229,20 +231,21 @@ function Phones({ code, plan, readings, history, open, onOpen }: PhonesProps) {
   const live = plan.zones.filter((zone) => readings[zone.id]).length;
   return (
     <section aria-labelledby="phones-title">
-      <h2 id="phones-title" className="text-2xl title sm:text-3xl">
-        {live} of {plan.zones.length} zones have a phone listening
-      </h2>
-      <p className="mt-3 max-w-prose text-muted">
+      <Lead
+        id="phones-title"
+        title={`${live} of ${plan.zones.length} zones have a phone listening.`}
+        className="text-xl"
+      >
         {origin === null
           ? "Phones only allow a microphone on an https address, and this address is not one, so there are no codes to scan yet. The README explains how to put Tala online."
           : "Each zone has its own code. Scan it with the phone you want to leave there, and the room opens on that zone."}
-      </p>
+      </Lead>
       <ul className="mt-5 border-b border-line">
         {plan.zones.map((zone) => (
           <li key={zone.id} className="border-t border-line py-3">
             <div className="flex items-center justify-between gap-4">
               <p className="min-w-0">
-                <span className="flex items-center gap-2 font-medium">
+                <span className="flex items-center gap-2 font-bold">
                   {readings[zone.id] && <StateMark state={readings[zone.id]!.state} />}
                   {zone.name}
                 </span>
@@ -294,7 +297,7 @@ function Fit({ plan, history, save }: FitProps) {
   if (found.length === 0) return null;
   return (
     <section aria-labelledby="fit-title">
-      <h2 id="fit-title" className="text-2xl title sm:text-3xl">
+      <h2 id="fit-title" className="title text-xl leading-tight">
         The plan and the room disagree
       </h2>
       <ul className="mt-5 border-b border-line">
@@ -304,7 +307,7 @@ function Fit({ plan, history, save }: FitProps) {
             className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line py-3"
           >
             <p className="min-w-0 flex-1 basis-64">
-              <span className="block font-medium">{one.zone.name}</span>
+              <span className="block font-bold">{one.zone.name}</span>
               <span className="block text-sm text-muted">{say(one)}</span>
             </p>
             <button
@@ -331,13 +334,12 @@ function Keep({ code, plan, history }: { code: string; plan: Plan; history: Hist
   const [message, setMessage] = useState<string | null>(null);
   const empty = !history || history.week.length === 0;
 
-  const copyOwnerLink = async () => {
-    try {
-      await navigator.clipboard.writeText(ownerLink(code));
-      setMessage("Owner link copied. Anyone who opens it can run this room.");
-    } catch {
-      setMessage("Copying was blocked by the browser. Allow the clipboard and try again.");
-    }
+  const copy = async () => {
+    setMessage(
+      (await copyOwnerLink(code))
+        ? "Owner link copied. Anyone who opens it can run this room."
+        : "Copying was blocked by the browser. Allow the clipboard and try again."
+    );
   };
 
   const download = () => {
@@ -359,7 +361,7 @@ function Keep({ code, plan, history }: { code: string; plan: Plan; history: Hist
       note="The owner link opens this page on another device. The averages open in any spreadsheet."
     >
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="btn" onClick={() => void copyOwnerLink()}>
+        <button type="button" className="btn" onClick={() => void copy()}>
           Copy owner link
         </button>
         <button type="button" className="btn" disabled={empty} onClick={download}>
@@ -381,13 +383,13 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const { plan, readings, savePlan } = room;
+  const { plan, readings, people, savePlan } = room;
   const minute = Math.floor(now / MINUTE_MS) * MINUTE_MS;
   const earlier = useMemo(
     () => earlierReadings(plan, readings, history?.recent ?? [], minute),
     [plan, readings, history, minute]
   );
-  const levelOf = useCallback((id: string) => heardLevel(readings[id]?.speechEnergy), [readings]);
+  const spaces = useMemo(() => spacesNow(people, minute), [people, minute]);
   const stopped =
     owner && room.settled ? stoppedPhones(plan, readings, history?.recent ?? [], minute) : [];
 
@@ -398,75 +400,75 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
   const save: Save = async (patch) => setProblem(await savePlan({ ...plan, ...patch }));
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <SiteHeader
-        back={
-          editing ? (
-            <BackLink
-              href={`/room/${code}/desk`}
-              to="Front desk"
-              onClick={(event) => {
-                event.preventDefault();
-                setEditing(false);
-              }}
-            />
-          ) : (
-            <BackLink href={`/room/${code}`} to="Map" />
-          )
-        }
-        code={code}
-      />
-      {problem && (
-        <p role="alert" className="border-b border-line px-4 py-2.5 text-sm font-medium sm:px-8">
-          {problem}
-        </p>
-      )}
-      {stopped.length > 0 && (
-        <div role="alert" className="tone-murmur px-4 py-2.5 text-sm sm:px-8">
-          {stopped.map(({ zone, at }) => (
-            <p key={zone.id}>
-              <span className="font-medium">
-                The phone at {zone.name} stopped listening around {clockTime(at)}.
-              </span>{" "}
-              Check that it has power and that the page is still open.
-            </p>
-          ))}
-        </div>
-      )}
-      <main className="px-4 pt-6 pb-20 sm:px-8 sm:pt-8">
-        {now === 0 ? (
-          <p className="text-muted">Opening the front desk.</p>
-        ) : !owner ? (
-          <>
-            <h1 className="text-3xl leading-none title sm:text-5xl">
-              This page is for the room&rsquo;s owner
-            </h1>
-            <p className="mt-4 max-w-prose text-lg text-muted">
-              The device that created {code} is its owner. To run the room from here, open the owner
-              link that device can copy.
-            </p>
-            <Link href={`/room/${code}`} className="btn btn-primary mt-8">
-              Open the map
-            </Link>
-          </>
-        ) : editing ? (
-          <PlanEditor plan={plan} onSave={savePlan} onClose={() => setEditing(false)} />
+    <Page
+      back={
+        editing ? (
+          <BackLink
+            href={`/room/${code}/desk`}
+            to="Front desk"
+            onClick={(event) => {
+              event.preventDefault();
+              setEditing(false);
+            }}
+          />
         ) : (
-          <div className="room-grid" style={planShape(sizeOf(plan))}>
+          <BackLink href={`/room/${code}`} to="Map" />
+        )
+      }
+      code={code}
+      state={stopped.length > 0 ? "Murmur" : "Quiet"}
+    >
+      <div className="mb-5 grid gap-2 empty:hidden">
+        {!editing && <OwnerCard code={code} />}
+        {problem && (
+          <p role="alert" className="note mood-loud">
+            {problem}
+          </p>
+        )}
+        {stopped.length > 0 && (
+          <div role="alert" className="note mood-murmur">
+            {stopped.map(({ zone, at }) => (
+              <p key={zone.id}>
+                The phone at {zone.name} stopped listening around {clockTime(at)}.{" "}
+                <span className="font-normal">
+                  Check that it has power and that the page is still open.
+                </span>
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
+      {now === 0 ? (
+        <p className="text-muted">Opening the front desk.</p>
+      ) : !owner ? (
+        <>
+          <Lead as="h1" title="This page is for the room’s owner.">
+            The browser that created {code} is its owner. In that browser, open the front desk, then
+            Hand it over, and choose Copy owner link. Open that link here to run the room from this
+            browser too.
+          </Lead>
+          <Link href={`/room/${code}`} className="btn btn-big btn-primary mt-8">
+            Open the map
+          </Link>
+        </>
+      ) : editing ? (
+        <PlanEditor plan={plan} onSave={savePlan} onClose={() => setEditing(false)} />
+      ) : (
+        <div className="room-grid" style={planShape(sizeOf(plan))}>
+          <div className="room-main">
             <div className="plan-fit">
-              <div className="brand flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-lg p-4 sm:p-6">
-                <h1 className="text-3xl leading-none title sm:text-5xl">
-                  Front desk
-                </h1>
+              <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+                <h1 className="title text-3xl leading-tight sm:text-4xl">Front desk</h1>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn" onClick={() => setEditing(true)}>
-                    Edit plan
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setEditing(true)}
+                  >
+                    Edit the plan
                   </button>
                   <Link href={`/room/${code}/signs`} className="btn">
                     Print
-                  </Link>
-                  <Link href={`/room/${code}/kiosk`} className="btn">
-                    Room screen
                   </Link>
                 </div>
               </div>
@@ -477,27 +479,14 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
                   earlier={earlier}
                   now={now}
                   seats={room.seats}
-                  levelOf={levelOf}
-                  signalOf={() => undefined}
+                  spaces={spaces}
                   selected={open}
                   captionFor={(id) => USE_LABEL[findZone(plan, id)!.use]}
                   onSelect={(id) => setOpen(open === id ? null : id)}
                 />
               </div>
             </div>
-            <div className="room-side">
-              <div className="folds">
-                <RoundsControl plan={plan} now={now} save={save} />
-                <SilentHoursControl
-                  key={JSON.stringify(plan.silentHours)}
-                  plan={plan}
-                  save={save}
-                />
-                <NoticeControl key={plan.notice} plan={plan} save={save} />
-                <Keep code={code} plan={plan} history={history} />
-              </div>
-            </div>
-            <div className="room-hours grid content-start gap-14">
+            <div className="grid content-start gap-14">
               <Phones
                 code={code}
                 plan={plan}
@@ -509,9 +498,20 @@ export function Desk({ code, plan: serverPlan }: { code: string; plan: Plan }) {
               <Fit plan={plan} history={history} save={save} />
             </div>
           </div>
-        )}
-      </main>
-      <SiteFooter />
-    </div>
+          <div>
+            <div className="folds">
+              <RoundsControl plan={plan} now={now} save={save} />
+              <SilentHoursControl
+                key={JSON.stringify(plan.silentHours)}
+                plan={plan}
+                save={save}
+              />
+              <NoticeControl key={plan.notice} plan={plan} save={save} />
+              <Keep code={code} plan={plan} history={history} />
+            </div>
+          </div>
+        </div>
+      )}
+    </Page>
   );
 }

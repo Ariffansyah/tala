@@ -44,38 +44,42 @@ export function YourRooms() {
   });
 
   return (
-    <section aria-labelledby="rooms-title" className="mb-4 border-b border-line pb-3">
-      <h2 id="rooms-title" className="font-medium">
+    <section aria-labelledby="rooms-title" className="mb-5">
+      <h2 id="rooms-title" className="text-sm font-bold">
         Your rooms
       </h2>
-      <ul className="mt-1 overflow-y-auto min-[75rem]:max-h-28">
+      <ul className="mt-1.5 grid max-h-44 gap-1.5 overflow-y-auto">
         {ordered.map((code) => {
           const spot = known.get(code)?.spot;
           return (
-            <li key={code} className="flex items-center gap-2">
+            <li key={code} className="flex items-center rounded-md bg-surface">
               <Link
                 href={`/room/${code}`}
-                className="group flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 text-sm"
+                className="group flex min-h-13 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 rounded-md px-4 py-1.5"
               >
-                <span className="truncate font-mono group-hover:underline">{code}</span>
+                <span className="truncate font-bold group-hover:underline">{code}</span>
                 {spot ? (
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm">
                     <StateMark state={spot.state} />
                     <span className="truncate">{spot.name}</span>
                     <span className="tabular-nums">{spot.dbLevel}</span>
-                    <span className="sr-only">decibels, {spot.state}, its quietest zone</span>
+                    <span className="sr-only">decibels, {spot.state}, its quietest spot</span>
                   </span>
                 ) : (
-                  <span className="text-muted">No recent readings</span>
+                  <span className="text-sm text-muted">No recent readings</span>
                 )}
               </Link>
               <button
                 type="button"
-                className="-mr-3 grid size-11 shrink-0 place-items-center text-muted hover:text-ink"
+                className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:text-ink active:bg-soft"
                 aria-label={`Remove ${code} from this list`}
                 onClick={() => forgetRoom(code)}
               >
-                <svg viewBox="0 0 12 12" className="size-3 fill-none stroke-current stroke-[1.5]" aria-hidden="true">
+                <svg
+                  viewBox="0 0 12 12"
+                  className="size-3 fill-none stroke-current stroke-2"
+                  aria-hidden="true"
+                >
                   <path d="M2 2l8 8M10 2l-8 8" />
                 </svg>
               </button>

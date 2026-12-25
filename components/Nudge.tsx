@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { roomPath } from "@/lib/readings";
 import type { Room } from "@/lib/useRoom";
+import { Fold } from "./Fold";
 
 export function Nudge({ code, room }: { code: string; room: Room }) {
   const [wait, setWait] = useState(0);
@@ -24,15 +26,10 @@ export function Nudge({ code, room }: { code: string; room: Room }) {
   };
 
   return (
-    <section aria-labelledby="nudge-title" className="grid gap-4">
-      <div>
-        <h2 id="nudge-title" className="title text-2xl">
-          Whole room too loud?
-        </h2>
-        <p className="mt-1 text-sm text-muted" aria-live="polite">
-          {message ?? "Send a soft pulse to the room screen. Nobody sees who asked."}
-        </p>
-      </div>
+    <Fold title="Whole room too loud?" note="Ask everyone at once, without a name.">
+      <p className="text-sm text-muted" aria-live="polite">
+        {message ?? "A wave runs over the paper on the room screen. Nobody sees who asked."}
+      </p>
       <button
         type="button"
         className="btn"
@@ -42,11 +39,11 @@ export function Nudge({ code, room }: { code: string; room: Room }) {
         {wait > 0 ? `Ready again in ${wait}s` : "Send a silent nudge"}
       </button>
       <Link
-        href={`/room/${code}/kiosk`}
-        className="link -my-2 inline-flex min-h-11 items-center justify-self-start text-sm"
+        href={`${roomPath(code)}/kiosk`}
+        className="link inline-flex min-h-11 items-center justify-self-start text-sm"
       >
         See the room screen
       </Link>
-    </section>
+    </Fold>
   );
 }

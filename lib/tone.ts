@@ -1,11 +1,5 @@
 import type { RoomState } from "./classifier";
 
-export const TONE: Record<RoomState, string> = {
-  Quiet: "brand",
-  Murmur: "tone-murmur",
-  Loud: "tone-loud",
-};
-
 export const MOOD: Record<RoomState, string> = {
   Quiet: "mood mood-quiet",
   Murmur: "mood mood-murmur",

@@ -11,8 +11,8 @@ export function MicSetup({ mic }: Props) {
   const trim = mic.trim ?? 0;
 
   return (
-    <details open={firstTime} className="rounded-lg border border-edge px-4 text-sm">
-      <summary className="flex min-h-11 items-center font-medium">Set up this microphone</summary>
+    <details open={firstTime} className="rounded-md bg-soft px-4 text-sm">
+      <summary className="flex min-h-12 items-center font-bold">Set up this microphone</summary>
       <div className="grid gap-3 pb-4">
         <p className="text-muted">
           Every microphone hears differently. When the room is quiet, press the button once, and

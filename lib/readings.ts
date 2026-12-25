@@ -1,4 +1,5 @@
 import { clamp, type RoomState, type Snapshot } from "./classifier.ts";
+import type { Spaces } from "./people.ts";
 import { findZone, type Plan, type Zone, type ZoneUse } from "./plan.ts";
 
 export type Reading = {
@@ -67,17 +68,6 @@ export function parseNudge(value: unknown, plan: Plan): { zoneId?: string } | nu
   return typeof zoneId === "string" && findZone(plan, zoneId) ? { zoneId } : null;
 }
 
-export function countSeats(presence: unknown, plan: Plan): Record<string, number> {
-  const seats: Record<string, number> = {};
-  if (!isRecord(presence)) return seats;
-  for (const entry of Object.values(presence).flat()) {
-    const zoneId = isRecord(entry) ? entry.zoneId : undefined;
-    if (typeof zoneId === "string" && findZone(plan, zoneId))
-      seats[zoneId] = (seats[zoneId] ?? 0) + 1;
-  }
-  return seats;
-}
-
 export const readingFrom = (zoneId: string, snapshot: Snapshot): Reading => ({
   zoneId,
   dbLevel: Math.round(snapshot.dbLevel * 10) / 10,
@@ -98,6 +88,11 @@ export const isRoomCode = (value: unknown): value is string =>
   value.length <= 24 &&
   /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
+// Not a valid room code, so it can never clash with a real room.
+export const SAMPLE_CODE = "Sample";
+
+export const roomPath = (code: string) => (code === SAMPLE_CODE ? "/sample" : `/room/${code}`);
+
 export const roomTopic = (code: string) => `tala:${code}`;
 
 export const liveCount = (plan: Plan, readings: ZoneReadings) =>
@@ -105,13 +100,16 @@ export const liveCount = (plan: Plan, readings: ZoneReadings) =>
 
 const UNSUITED = 1000;
 const UNMEASURED = 2000;
+// More than a full, loud zone can score, so a full zone follows every other one that suits.
+const FULL = 700;
 
 export function rankZones(
   plan: Plan,
   readings: ZoneReadings,
   intent: Intent,
   held?: string,
-  earlier: ZoneReadings = {}
+  earlier: ZoneReadings = {},
+  spaces: Spaces = {}
 ): Zone[] {
   const score = (zone: Zone) => {
     const live = readings[zone.id];
@@ -122,7 +120,8 @@ export function rankZones(
       suited +
       RANK[reading.state] * 200 +
       reading.dbLevel +
-      (live ? 0 : EARLIER_PENALTY) -
+      (live ? 0 : EARLIER_PENALTY) +
+      (spaces[zone.id]?.left === "full" ? FULL : 0) -
       (zone.id === held ? HOLD_DB : 0)
     );
   };
@@ -134,13 +133,16 @@ export function bestSpot(
   readings: ZoneReadings,
   intent: Intent,
   held?: string,
-  earlier: ZoneReadings = {}
+  earlier: ZoneReadings = {},
+  spaces: Spaces = {}
 ): Zone | undefined {
-  const [first] = rankZones(plan, readings, intent, held, earlier).filter(
+  const [first] = rankZones(plan, readings, intent, held, earlier, spaces).filter(
     (zone) => readings[zone.id] ?? earlier[zone.id]
   );
   if (intent === "talk" && first?.use !== "group")
-    return plan.zones.find((zone) => zone.use === "group");
+    return plan.zones
+      .filter((zone) => zone.use === "group")
+      .find((zone, index, group) => spaces[zone.id]?.left !== "full" || index === group.length - 1);
   return first;
 }
 

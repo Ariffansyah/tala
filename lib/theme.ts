@@ -6,8 +6,6 @@ const TONES = [
   "raised",
   "line",
   "edge",
-  "shade",
-  "shade-deep",
   "ink",
   "muted",
   "quiet",

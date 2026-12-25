@@ -11,3 +11,9 @@ export function countdown(ms: number) {
 
 export const minutesText = (minutes: number) =>
   `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+
+export function lengthText(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const left = minutes % 60;
+  return hours === 0 ? `${left} min` : left === 0 ? `${hours} h` : `${hours} h ${left} min`;
+}

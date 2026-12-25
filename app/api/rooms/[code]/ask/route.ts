@@ -1,5 +1,6 @@
 import { answerSchema, briefing, parseAnswer, parseQuestion, type Question } from "@/lib/ask";
-import type { Plan } from "@/lib/plan";
+import { DEFAULT_PLAN, type Plan } from "@/lib/plan";
+import { SAMPLE_CODE } from "@/lib/readings";
 import { fail, requirePlan } from "@/lib/rooms";
 import { rulesNow } from "@/lib/rules";
 
@@ -43,7 +44,8 @@ async function think(model: string, plan: Plan, asked: Question) {
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
   if (!process.env.GROQ_API_KEY) return fail(503, "This server has no helper set up.");
-  const saved = await requirePlan((await params).code);
+  const { code } = await params;
+  const saved = code === SAMPLE_CODE ? DEFAULT_PLAN : await requirePlan(code);
   if (!saved) return fail(503, "The room could not be loaded.");
   const { plan } = rulesNow(saved, Date.now());
   const asked = parseQuestion(await request.json().catch(() => null), plan);

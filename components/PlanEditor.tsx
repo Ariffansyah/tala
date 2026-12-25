@@ -36,7 +36,9 @@ import {
 import { Choice } from "./Choice";
 import { labelSide, zoneBox } from "./FloorPlan";
 import { InteriorPanel } from "./InteriorPanel";
+import { Lead } from "./Lead";
 import { isUpright, PlanSheet, planShape, SHEET_MARGIN } from "./PlanSheet";
+import { Segments } from "./Segments";
 
 type Shift = (across: number, down: number, change: Change) => void;
 
@@ -97,8 +99,8 @@ function Handle(props: HandleProps) {
           className={
             hideLabel
               ? "sr-only"
-              : `max-w-full rounded-sm px-1.5 py-0.5 text-left text-xs leading-tight font-medium break-words sm:text-sm ${
-                  selected ? "bg-ink text-paper" : "bg-paper"
+              : `tag max-w-full px-1.5 py-1 text-left text-xs leading-tight break-words sm:px-2 sm:text-sm ${
+                  selected ? "tag-best" : ""
                 }`
           }
         >
@@ -245,15 +247,12 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
       <div className="plan-fit">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 lg:flex-nowrap">
           <div>
-            <h1 className="text-3xl leading-none title sm:text-5xl">
-              Match the plan to your room
-            </h1>
-            <p className="mt-3 max-w-prose text-muted">
+            <Lead as="h1" title="Match the plan to your room.">
               Drag to move. Drag the corner to resize.{" "}
               <span className="pointer-coarse:hidden">
                 Arrow keys move what is selected. Hold Shift to resize.
               </span>
-            </p>
+            </Lead>
           </div>
           <div className="flex shrink-0 gap-2">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>
@@ -269,64 +268,59 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
             </button>
           </div>
         </div>
-        <p className="mt-3 min-h-6 font-medium" role="alert">
+        <p className="mt-3 min-h-6 font-bold" role="alert">
           {problem}
         </p>
-        <fieldset className="mb-4">
-          <legend className="sr-only">What to change</legend>
-          <div className="segments">
-            {entries<View, string>(VIEWS).map(([option, label]) => (
-              <label key={option}>
-                <input
-                  type="radio"
-                  name="plan-view"
-                  className="sr-only"
-                  checked={view === option}
-                  onChange={() => setView(option)}
-                />
-                {label}
-              </label>
-            ))}
+        <div className="mb-4 max-w-md">
+          <Segments
+            name="plan-view"
+            legend="What to change"
+            hideLegend
+            value={view}
+            options={entries<View, string>(VIEWS)}
+            onChange={setView}
+          />
+        </div>
+        <div className="plan-card">
+          <div ref={frame} className="plan-frame" style={planShape(size)}>
+            <PlanSheet plan={{ zones, size }} layer="floor" />
+            <PlanSheet plan={{ zones, size, items: [...items] }} layer="drawing" />
+            <ul onPointerMove={pull} onPointerUp={release} onPointerCancel={release}>
+              {view === "zones"
+                ? zones.map((z) => (
+                    <Handle
+                      key={z.id}
+                      box={zoneBox(z, size)}
+                      label={z.name || "Unnamed"}
+                      side={labelSide(z, size)}
+                      step={1}
+                      selected={z.id === selected}
+                      onSelect={() => setSelected(z.id)}
+                      onGrab={(event, kind) => {
+                        setSelected(z.id);
+                        grab(event, shiftFrom(z), kind);
+                      }}
+                      onShift={shiftFrom(z)}
+                    />
+                  ))
+                : items.map((item, index) => (
+                    <Handle
+                      key={index}
+                      box={zoneBox(grabArea(item), size)}
+                      label={`${ITEMS[item.kind].label} ${items.slice(0, index + 1).filter(({ kind }) => kind === item.kind).length}`}
+                      hideLabel
+                      step={0.5}
+                      selected={index === picked}
+                      onSelect={() => setPicked(index)}
+                      onGrab={(event, kind) => {
+                        setPicked(index);
+                        grab(event, shiftItemFrom(index), kind);
+                      }}
+                      onShift={shiftItemFrom(index)}
+                    />
+                  ))}
+            </ul>
           </div>
-        </fieldset>
-        <div ref={frame} className="plan-frame" style={planShape(size)}>
-          <PlanSheet plan={{ zones, size }} layer="floor" />
-          <PlanSheet plan={{ zones, size, items: [...items] }} layer="drawing" />
-          <ul onPointerMove={pull} onPointerUp={release} onPointerCancel={release}>
-            {view === "zones"
-              ? zones.map((z) => (
-                  <Handle
-                    key={z.id}
-                    box={zoneBox(z, size)}
-                    label={z.name || "Unnamed"}
-                    side={labelSide(z, size)}
-                    step={1}
-                    selected={z.id === selected}
-                    onSelect={() => setSelected(z.id)}
-                    onGrab={(event, kind) => {
-                      setSelected(z.id);
-                      grab(event, shiftFrom(z), kind);
-                    }}
-                    onShift={shiftFrom(z)}
-                  />
-                ))
-              : items.map((item, index) => (
-                  <Handle
-                    key={index}
-                    box={zoneBox(grabArea(item), size)}
-                    label={`${ITEMS[item.kind].label} ${items.slice(0, index + 1).filter(({ kind }) => kind === item.kind).length}`}
-                    hideLabel
-                    step={0.5}
-                    selected={index === picked}
-                    onSelect={() => setPicked(index)}
-                    onGrab={(event, kind) => {
-                      setPicked(index);
-                      grab(event, shiftItemFrom(index), kind);
-                    }}
-                    onShift={shiftItemFrom(index)}
-                  />
-                ))}
-          </ul>
         </div>
       </div>
 
@@ -353,7 +347,7 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
         ) : zone ? (
           <div className="grid gap-5">
             <div>
-              <label htmlFor="zone-name" className="block font-medium">
+              <label htmlFor="zone-name" className="mb-1.5 block text-sm font-bold">
                 Name
               </label>
               <input
@@ -362,27 +356,19 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
                 maxLength={MAX_ZONE_NAME}
                 autoComplete="off"
                 onChange={(event) => update(zone.id, { name: event.target.value })}
-                className="field mt-2"
+                className="field"
               />
             </div>
-            <fieldset>
-              <legend className="font-medium">House rule</legend>
-              <div className="segments mt-2 w-full">
-                {entries<ZoneUse, string>(USE_LABEL).map(([use, label]) => (
-                  <label key={use}>
-                    <input
-                      type="radio"
-                      name="zone-use"
-                      className="sr-only"
-                      checked={zone.use === use}
-                      onChange={() => update(zone.id, { use })}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
+            <div>
+              <Segments
+                name="zone-use"
+                legend="House rule"
+                value={zone.use}
+                options={entries<ZoneUse, string>(USE_LABEL)}
+                onChange={(use) => update(zone.id, { use })}
+              />
               <p className="mt-2 text-sm text-muted">{RULE[zone.use]}.</p>
-            </fieldset>
+            </div>
             <Choice
               label="Furniture"
               value={zone.seating}
@@ -406,7 +392,7 @@ export function PlanEditor({ plan, onSave, onClose }: Props) {
             Add a zone
           </button>
           <div>
-            <p className="font-medium">Start over from a layout</p>
+            <p className="font-bold">Start over from a layout</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {Object.entries(TEMPLATES).map(([id, template]) => (
                 <button
